@@ -55,3 +55,7 @@ make build/render
 ## 參考資料
 - [D-Lev](https://d-lev.com/)（Eric Wallin，手冊與原始碼公開）
 - [Open.Theremin](https://www.gaudi.ch/OpenTheremin/)
+
+## 授權
+MIT，見 [LICENSE](LICENSE)。模組架構與部分 template 的起始參數參考 [D-Lev](https://d-lev.com/)
+（MIT，Copyright © 2023 Eric David Wallin）；程式碼為本專案自行撰寫。
