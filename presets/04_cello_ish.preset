@@ -1,10 +1,16 @@
-# 起點，未校準：全諧波 + 大提琴琴身 formant (D-Lev 手冊) + 一點弓噪
+# 大提琴：鋸齒波基底 + 琴身共鳴 (D-Lev 手冊的數值) + 一點弓噪
+wave = 1
 octave = -1
-even_db = 26
+tilt_db = -1.2
 form_on = 1
 form_q = 7
 noise_on = 1
-noise_level = 0.025
+noise_level = 0.02
 lp_on = 1
 lp_hz = 3400
 rev_time = 0.7
+rev_wet = 0.32
+vib_rate = 5.2
+vib_depth = 32
+glide_ms = 70
+master = 0.316

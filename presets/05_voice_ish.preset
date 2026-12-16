@@ -1,6 +1,7 @@
-# 起點，未校準：人聲 formant (D-Lev fem_1) + 音量越大越亮
-even_db = 20
-vol_bright = 4
+# 人聲：較暗的基底 + 母音共鳴峰 (D-Lev fem_1) + 越大聲越亮
+wave = 1
+tilt_db = -3
+vol_bright = 3
 form_on = 1
 form_q = 6
 f1_hz = 392
@@ -13,4 +14,9 @@ f4_hz = 3839
 f4_amt = 0.8
 f5_amt = 0
 f6_amt = 0
-rev_time = 0.6
+rev_time = 0.8
+rev_wet = 0.36
+vib_rate = 5.8
+vib_depth = 48
+glide_ms = 75
+master = 0.259

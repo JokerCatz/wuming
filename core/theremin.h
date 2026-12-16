@@ -40,7 +40,11 @@
     X(echo_tone, 500,12000, 2600) \
     X(rev_on,      0,    1,    1) \
     X(rev_time,  0.1f,   4,  0.45f) \
-    X(rev_wet,     0,    1,  0.38f)
+    X(rev_wet,     0,    1,  0.38f) \
+    X(wave,        0,    1,    0) \
+    X(vib_rate,    0,   10,  5.5f) \
+    X(vib_depth,   0,  100,   28) \
+    X(glide_ms,    5,  400,   40)
 
 typedef struct {
 #define X(f, lo, hi, d) float f;

@@ -13,8 +13,7 @@ make test         # 核心測試（含與試聽版逐 sample 比對，需要下�
 ```
 Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bin/pip install numpy scipy`（另需 ffmpeg）。
 
-`carol_of_the_bells` 演奏檔是從錄音抽出來的，沒有放進 repo；用下面「加一首新歌」的方式產生自己的。
-（`./build/wuming --selftest shot.bmp` 會用到它。）
+（`./build/wuming --selftest shot.bmp` 會用到本機從錄音抽出的 `perf/carol_of_the_bells.*`，該檔不在 repo 內。）
 
 ## 操作
 | | |
@@ -28,12 +27,20 @@ Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bi
 | `A` `B` 或 `Tab` | 兩組設定快速對照 |
 | 右鍵點參數 | 回到 template 的值 |
 
-## 兩種檔案
-- `presets/*.preset`：template = 音色 + 效果。純文字 `key = value`，沒寫的 key 用預設值。
-  `01`–`03` 來自實測；`04`–`06` 只是未校準的起點。
+## 三種檔案
+- `songs/*.song`：只有音符（`G4 1.5` = 音名 拍數，`R` 休止）。vibrato 和滑音由當下的 template 決定。
+- `presets/*.preset`：template = 樂器：音色 + 效果 + 演法。純文字 `key = value`，沒寫的 key 用預設值。
+  `01`–`03` 來自實測；`04` 以後是參數調出來的近似。
 - `perf/*.perf`：演奏 = 每秒 100 筆 `基頻Hz 音量`。同名 `.wav` 存在時可以按 `O` 對照原音。
 
 ## 加一首新歌
+從 MIDI 的單旋律軌（`pip install mido`）：
+```sh
+tools/midi2song.py 曲子.mid songs/05_名字.song --track 1 --title 名字 --tempo 72
+```
+網頁版另外要在 `web/index.html` 的 `SONGS` 加一行。
+
+或從錄音抽演奏：
 ```sh
 .venv/bin/python tools/extract.py 某影片.mp4 perf/歌名
 # 旋律範圍不同或追到伴奏時：--lo 150 --hi 1200

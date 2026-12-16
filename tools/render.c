@@ -1,12 +1,17 @@
-/* usage: render in.perf in.preset out.wav */
-#include "../core/files.h"
+/* usage: render in.perf|in.song in.preset out.wav */
+#include "../core/song.h"
+#include <string.h>
 #include <stdint.h>
 #include <stdio.h>
 int main(int argc, char **argv) {
     if (argc != 4) { fprintf(stderr, "usage: %s in.perf in.preset out.wav\n", argv[0]); return 2; }
     th_perf perf; th_params p;
-    if (th_perf_load(argv[1], &perf)) { fprintf(stderr, "cannot read performance %s\n", argv[1]); return 1; }
     if (th_preset_load(argv[2], &p)) { fprintf(stderr, "cannot read template %s\n", argv[2]); return 1; }
+    const char *dot = strrchr(argv[1], '.');
+    th_song song;
+    int bad = dot && !strcmp(dot, ".song") ? th_song_load(argv[1], &song) || th_song_render(&song, &p, &perf)
+                                           : th_perf_load(argv[1], &perf);
+    if (bad) { fprintf(stderr, "cannot read performance %s\n", argv[1]); return 1; }
     FILE *o = fopen(argv[3], "wb");
     if (!o) { perror(argv[3]); return 1; }
     int step = TH_SR / TH_PERF_HZ;

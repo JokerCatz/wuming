@@ -43,8 +43,9 @@ double th_osc_sample(const th_params *p, double *phase, double f0, double amp) {
         double fade = (16000 - f0 * h) / 2000; /* keep partials away from Nyquist */
         if (fade <= 0) break;
         if (fade > 1) fade = 1;
-        double db = knot_db[k][i] + t * (knot_db[k + 1][i] - knot_db[k][i])
-                  + off[i] + (h & 1 ? p->odd_db : p->even_db)
+        double base = knot_db[k][i] + t * (knot_db[k + 1][i] - knot_db[k][i]);
+        if (p->wave > 0) base += p->wave * (-20 * log10(h) - base); /* towards a sawtooth */
+        double db = base + off[i] + (h & 1 ? p->odd_db : p->even_db)
                   + (h - 1) * (p->tilt_db + p->vol_bright * (amp - 0.7) / 2);
         if (db > 0) db = 0;
         y += pow(10, db / 20) * fade * sin(h * w);

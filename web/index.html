@@ -17,6 +17,7 @@
   .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
   button { border: 0; border-radius: 999px; padding: 9px 15px; background: #30353f; color: inherit; font: inherit; }
   button.on { background: #2e6e65; }
+  h2 { font-size: 12px; font-weight: 500; color: #969eaf; margin: 16px 0 -2px; }
   label { display: grid; grid-template-columns: 6.5em 1fr 4.5em; align-items: center; gap: 10px; margin: 6px 0; }
   input[type=range] { width: 100%; height: 34px; accent-color: #5abeaa; }
   output { text-align: right; color: #969eaf; font-variant-numeric: tabular-nums; font-size: 13px; }
@@ -26,7 +27,9 @@
 <header><h1>wuming 嗚鳴</h1><span>theremin</span><a href="https://github.com/JokerCatz/wuming">GitHub</a></header>
 <div id="pad"><canvas></canvas></div>
 <div id="err"></div>
-<div class="row"><button id="demo">▶ 示範：Carol of the Bells</button></div>
+<h2>歌</h2>
+<div class="row" id="songs"></div>
+<h2>樂器</h2>
 <div class="row" id="presets"></div>
 <div id="sliders"></div>
 <div class="hint">按住上面的區域拖拉：左右 = 音高，上下 = 音量，放開收音。vibrato 要自己左右晃出來。<br>
@@ -34,16 +37,20 @@
 <script>
 const PRESETS = [
   ['01_eyck_dlev', '嗚鳴'], ['02_eyck_dry', '全乾'], ['03_eyck_echo', 'Echo'],
-  ['04_cello_ish', '偏大提琴'], ['05_voice_ish', '偏人聲'], ['06_flute_ish', '偏笛'],
+  ['04_cello_ish', '大提琴'], ['09_violin', '小提琴'], ['05_voice_ish', '人聲'],
+  ['07_clarinet', '單簧管'], ['06_flute_ish', '笛'], ['08_musical_saw', '鋸琴'],
+];
+const SONGS = [
+  ['01_carol', 'Carol of the Bells'], ['02_swan', '天鵝'], ['03_vocalise', 'Vocalise'], ['04_going_home', '念故鄉'],
 ];
 const SLIDERS = [
   ['odd_db', '奇次諧波', -40, 18, 1, 'dB'], ['even_db', '偶次諧波', -40, 40, 1, 'dB'],
   ['tilt_db', '亮度', -12, 6, .5, 'dB'], ['rev_time', '殘響長度', .1, 4, .05, 's'],
-  ['rev_wet', '殘響濕度', 0, 1, .01, ''], ['echo_on', 'Echo', 0, 1, 1, ''], ['master', '總音量', 0, 1, .01, ''],
+  ['rev_wet', '殘響濕度', 0, 1, .01, ''], ['vib_depth', '歌 vibrato', 0, 100, 1, '¢'], ['glide_ms', '歌 滑音', 5, 400, 5, 'ms'], ['echo_on', 'Echo', 0, 1, 1, ''], ['master', '總音量', 0, 1, .01, ''],
 ];
 const LO = 130.813, HI = 1046.502; // C3..C6: three octaves fit a phone screen
-let p, ctx, node, dry, wet, conv, master, analyser, starting;
-let playing = false, state = { f0: 440, amp: 0 }, irTime = 0;
+let p, ctx, node, dry, wet, rev = null, irTimer = 0, master, analyser, starting;
+let playing = null, song = null, state = { f0: 440, amp: 0 };
 const $ = s => document.querySelector(s);
 
 async function loadPreset(name) {
@@ -56,7 +63,7 @@ async function loadPreset(name) {
   }
   p = next;
   document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
-  syncSliders(); apply();
+  syncSliders(); apply(true);
 }
 
 function makeIR(seconds) {
@@ -80,14 +87,33 @@ function makeIR(seconds) {
   return buf;
 }
 
-function apply() {
+// Replacing a live ConvolverNode's buffer drops its tail (audible click), so crossfade to a new node.
+function setReverb(seconds) {
+  if (rev?.seconds === seconds) return;
+  const conv = ctx.createConvolver(), gain = ctx.createGain(), old = rev, t = ctx.currentTime;
+  conv.normalize = false; conv.buffer = makeIR(seconds);
+  gain.gain.setValueAtTime(old ? 0 : 1, t);
+  gain.gain.linearRampToValueAtTime(1, t + .25);
+  node.connect(conv).connect(gain).connect(wet);
+  rev = { seconds, conv, gain };
+  if (!old) return;
+  old.gain.gain.cancelScheduledValues(t);
+  old.gain.gain.setValueAtTime(old.gain.gain.value, t);
+  old.gain.gain.linearRampToValueAtTime(0, t + .4);
+  setTimeout(() => { node.disconnect(old.conv); old.conv.disconnect(); old.gain.disconnect(); }, 600);
+}
+
+function apply(swap = false) {
   if (!node) return;
-  node.port.postMessage({ params: p });
+  if (playing) sendSong(false);
+  node.port.postMessage({ params: p, swap });
   const w = p.rev_on > .5 ? p.rev_wet : 0, t = ctx.currentTime;
   dry.gain.setTargetAtTime(1 - w, t, .02);
   wet.gain.setTargetAtTime(w, t, .02);
   master.gain.setTargetAtTime(p.master, t, .02);
-  if (irTime !== p.rev_time) { conv.buffer = makeIR(p.rev_time); irTime = p.rev_time; }
+  clearTimeout(irTimer);
+  if (!rev || swap) setReverb(p.rev_time);
+  else irTimer = setTimeout(() => setReverb(p.rev_time), 250); // wait for the slider to settle
 }
 
 // Must be called from a user gesture (mobile browsers keep audio locked until then).
@@ -95,57 +121,59 @@ function start() {
   if (ctx && ctx.state !== 'running') ctx.resume();
   return starting ??= (async () => {
     if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iOS: play despite the silent switch
-    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    // phones get a slightly larger output buffer: fewer dropouts for ~20 ms more latency
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: matchMedia('(pointer: coarse)').matches ? .03 : 'interactive' });
     ctx.resume();
     await ctx.audioWorklet.addModule('worklet.js');
     node = new AudioWorkletNode(ctx, 'wuming', { numberOfInputs: 0, outputChannelCount: [2] });
     node.port.onmessage = e => state = e.data;
     dry = ctx.createGain(); wet = ctx.createGain(); master = ctx.createGain();
-    conv = ctx.createConvolver(); conv.normalize = false;
     analyser = ctx.createAnalyser();
+    // same safety limiter as the C core: transparent below 0.8, soft knee above (curve spans +-4)
+    const pre = ctx.createGain(), limit = ctx.createWaveShaper();
+    pre.gain.value = .25;
+    limit.curve = Float32Array.from({ length: 8193 }, (_, i) => {
+      const v = (i / 4096 - 1) * 4, m = Math.abs(v);
+      return m > .8 ? Math.sign(v) * (.8 + .2 * Math.tanh((m - .8) / .2)) : v;
+    });
     node.connect(dry).connect(master);
-    node.connect(conv).connect(wet).connect(master);
-    master.connect(analyser).connect(ctx.destination);
+    wet.connect(master);
+    master.connect(pre).connect(limit).connect(analyser).connect(ctx.destination);
     apply();
   })().catch(e => { $('#err').textContent = '無法啟動音訊：' + e.message; throw e; });
 }
 
-// Public-domain melody (Leontovych), rendered into a pitch/volume curve with glides and vibrato.
-function carol() {
-  const cell = (a, b, c) => [[a, 1], [b, .5], [a, .5], [c, 1]];
-  const notes = [];
-  for (let i = 0; i < 4; i++) notes.push(...cell(70, 69, 67));
-  for (let i = 0; i < 4; i++) notes.push(...cell(74, 72, 70));
-  for (const m of [79, 79, 79, 77, 75, 74, 74, 74, 72, 70, 72, 72, 72, 74, 72]) notes.push([m, .5]);
-  notes.push([67, 1.5]);
-  for (let i = 0; i < 3; i++) notes.push(...cell(70, 69, 67));
-  notes.push([67, 6]);
-  const beat = .42, f0 = [], amp = [];
-  let pitch = notes[0][0], vol = 0, vib = 0;
-  notes.forEach(([m, d], idx) => {
-    const n = Math.round(d * beat * 100);
-    for (let i = 0; i < n; i++) {
-      pitch += (m - pitch) * .24;
-      const depth = .28 * Math.min(1, Math.max(.25, (i - 10) / 30));
-      vib += 2 * Math.PI * 5.5 / 100;
-      const last = idx === notes.length - 1;
-      const target = last ? .75 * Math.max(0, 1 - i / (n * .85)) : .6 + .25 * Math.sin(Math.PI * i / n);
-      vol += (target - vol) * .12;
-      f0.push(440 * 2 ** ((pitch + depth * Math.sin(vib) - 69) / 12));
-      amp.push(vol);
-    }
-  });
-  for (let i = 0; i < 120; i++) { f0.push(f0[f0.length - 1]); amp.push(0); }
-  return { f0, amp };
+let exprKey = '';
+function sendSong(restart) {
+  const key = [p.vib_rate, p.vib_depth, p.glide_ms].join();
+  if (!restart && key === exprKey) return;
+  exprKey = key;
+  node.port.postMessage({ perf: renderSong(song, p), keep: !restart });
 }
-
-function setDemo(on) {
-  playing = on;
-  node?.port.postMessage({ perf: on ? carol() : null });
-  $('#demo').textContent = on ? '■ 停止' : '▶ 示範：Carol of the Bells';
-  $('#demo').classList.toggle('on', on);
+function setSong(name) {
+  playing = name;
+  if (name) sendSong(true); else node?.port.postMessage({ perf: null });
+  document.querySelectorAll('#songs button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
 }
-$('#demo').onclick = async () => { await start(); setDemo(!playing); };
+let wanted = null;
+for (const [name, label] of SONGS) {
+  const b = document.createElement('button');
+  b.textContent = '▶ ' + label; b.dataset.name = name;
+  b.onclick = async () => {
+    const ready = start();
+    if (playing === name) return setSong(null);
+    wanted = name;
+    try {
+      const res = await fetch(`../songs/${name}.song`);
+      if (!res.ok) throw new Error(`讀不到 ${label} (${res.status})`);
+      const next = parseSong(await res.text());
+      await ready;
+      if (wanted !== name) return; // a later tap won
+      song = next; setSong(name);
+    } catch (e) { $('#err').textContent = e.message; }
+  };
+  $('#songs').append(b);
+}
 
 for (const [name, label] of PRESETS) {
   const b = document.createElement('button');
@@ -180,7 +208,8 @@ pad.addEventListener('pointerdown', async e => {
   finger = e.pointerId; last = e;
   pad.setPointerCapture(e.pointerId);
   await start();
-  if (playing) setDemo(false);
+  wanted = null;
+  if (playing) setSong(null);
   if (finger !== null) send(last);
 });
 pad.addEventListener('pointermove', e => { if (e.pointerId === finger) { last = e; send(e); } });
@@ -190,7 +219,7 @@ function release(e) {
   node?.port.postMessage({ input: { f0: state.f0 || 440, vol: 0 } });
 }
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, release);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { release(); if (playing) setDemo(false); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { release(); wanted = null; if (playing) setSong(null); } });
 pad.addEventListener('contextmenu', e => e.preventDefault());
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -221,6 +250,7 @@ function draw() {
 }
 </script>
 <script src="worklet.js"></script>
+<script src="song.js"></script>
 <script>
 loadPreset('01_eyck_dlev').catch(e => $('#err').textContent = e.message);
 p = { ...DEFAULTS }; syncSliders(); draw();

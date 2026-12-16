@@ -9,6 +9,7 @@ const DEFAULTS = {
   lp_on: 0, lp_hz: 4000, lp_q: .707,
   echo_on: 0, echo_time: .36, echo_fb: .34, echo_mix: .28, echo_tone: 2600,
   rev_on: 1, rev_time: .45, rev_wet: .38,
+  wave: 0, vib_rate: 5.5, vib_depth: 28, glide_ms: 40,
 };
 
 const KNOT_HZ = [320, 395, 495];
@@ -18,24 +19,41 @@ const KNOT_DB = [
   [-30, -16, -57, -23, -61, -31, -60, -40, -74, -48, -98],
 ];
 
-function oscSample(p, st, f0, amp, sr) {
-  st.phase += f0 / sr;
-  st.phase -= Math.floor(st.phase);
-  const w = 2 * Math.PI * st.phase;
-  let y = Math.sin(w);
+// Harmonic gains for H2..H12 at (f0, amp). Costs 11 pow(), so the worklet calls it per block, not per sample.
+const HKEYS = Array.from({ length: 11 }, (_, i) => 'h' + (i + 2));
+function harmonicGains(p, f0, amp, sr, out) {
   const k = f0 < KNOT_HZ[1] ? 0 : 1;
   const t = Math.min(1, Math.max(0, (f0 - KNOT_HZ[k]) / (KNOT_HZ[k + 1] - KNOT_HZ[k])));
   const nyq = Math.min(16000, sr * .45);
   for (let i = 0, h = 2; i < 11; i++, h++) {
-    let fade = (nyq - f0 * h) / 2000;
-    if (fade <= 0) break;
-    if (fade > 1) fade = 1;
-    let db = KNOT_DB[k][i] + t * (KNOT_DB[k + 1][i] - KNOT_DB[k][i]) + p['h' + h]
-      + (h & 1 ? p.odd_db : p.even_db) + (h - 1) * (p.tilt_db + p.vol_bright * (amp - .7) / 2);
-    if (db > 0) db = 0;
-    y += Math.pow(10, db / 20) * fade * Math.sin(h * w);
+    const fade = Math.min(1, (nyq - f0 * h) / 2000);
+    if (fade <= 0) { out[i] = 0; continue; }
+    let base = KNOT_DB[k][i] + t * (KNOT_DB[k + 1][i] - KNOT_DB[k][i]);
+    if (p.wave > 0) base += p.wave * (-20 * Math.log10(h) - base); // towards a sawtooth
+    const db = base + p[HKEYS[i]] + (h & 1 ? p.odd_db : p.even_db) + (h - 1) * (p.tilt_db + p.vol_bright * (amp - .7) / 2);
+    out[i] = Math.pow(10, Math.min(0, db) / 20) * fade;
+  }
+  return out;
+}
+
+// One sample, with gains interpolated from g0 to g1 by t. sin(h*w) comes from the Chebyshev recurrence.
+function oscTick(st, f0, amp, sr, g0, g1, t) {
+  st.phase += f0 / sr;
+  st.phase -= Math.floor(st.phase);
+  const w = 2 * Math.PI * st.phase, c2 = 2 * Math.cos(w);
+  let prev = 0, cur = Math.sin(w), y = cur;
+  for (let i = 0; i < 11; i++) {
+    const next = c2 * cur - prev;
+    prev = cur; cur = next;
+    y += (g0[i] + (g1[i] - g0[i]) * t) * cur;
   }
   return y * amp;
+}
+
+const scratch = new Float64Array(11);
+function oscSample(p, st, f0, amp, sr) {
+  harmonicGains(p, f0, amp, sr, scratch);
+  return oscTick(st, f0, amp, sr, scratch, scratch, 0);
 }
 
 class Biquad {
@@ -61,15 +79,18 @@ if (typeof registerProcessor === 'function') {
       this.st = { phase: 0 };
       this.f0 = this.inF0 = 440; this.amp = this.inVol = 0;
       this.perf = null; this.pos = 0; this.blocks = 0;
+      this.g0 = new Float64Array(11); this.g1 = new Float64Array(11);
+      this.pending = null; this.duck = 1;
       this.noise = new Biquad(); this.lp = new Biquad();
       this.form = Array.from({ length: 8 }, () => new Biquad());
       this.echo = [new Float32Array(2 * sampleRate), new Float32Array(2 * sampleRate)];
       this.echoLp = [0, 0]; this.echoPos = 0;
       this.apply(DEFAULTS);
       this.port.onmessage = ({ data: m }) => {
-        if (m.params) this.apply(m.params);
+        // a template change can flip filters on/off: do it at the bottom of a short fade
+        if (m.params) { if (m.swap && this.amp > 1e-3) this.pending = m.params; else if (this.pending) this.pending = m.params; else this.apply(m.params); }
         if (m.input) { this.inF0 = m.input.f0; this.inVol = m.input.vol; }
-        if ('perf' in m) { this.perf = m.perf; this.pos = 0; this.inVol = 0; }
+        if ('perf' in m) { this.perf = m.perf; if (!m.keep) this.pos = 0; this.inVol = 0; }
       };
     }
     apply(p) {
@@ -80,7 +101,9 @@ if (typeof registerProcessor === 'function') {
       this.amt = this.form.map((_, i) => p[`f${i + 1}_amt`]);
     }
     process(_, outputs) {
+      if (this.pending && this.duck === 0) { this.apply(this.pending); this.pending = null; }
       const [L, R] = outputs[0], n = L.length, p = this.p;
+      const duck0 = this.duck, duck1 = Math.min(1, Math.max(0, duck0 + (this.pending ? -1 : 1) * n / (.008 * sampleRate)));
       let f0 = this.f0, amp;
       if (this.perf) {
         const total = this.perf.f0.length * sampleRate / 100;
@@ -98,9 +121,10 @@ if (typeof registerProcessor === 'function') {
       const oct = Math.pow(2, Math.round(p.octave)), size = this.echo[0].length;
       const delay = Math.floor(p.echo_time * sampleRate), tone = 1 - Math.exp(-2 * Math.PI * p.echo_tone / sampleRate);
       const [eL, eR] = this.echo, lpS = this.echoLp;
+      const g0 = harmonicGains(p, this.f0 * oct, this.amp, sampleRate, this.g0), g1 = harmonicGains(p, f0 * oct, amp, sampleRate, this.g1);
       for (let s = 0; s < n; s++) {
         const t = (s + 1) / n, a = this.amp + (amp - this.amp) * t;
-        let y = oscSample(p, this.st, (this.f0 + (f0 - this.f0) * t) * oct, a, sampleRate);
+        let y = oscTick(this.st, (this.f0 + (f0 - this.f0) * t) * oct, a, sampleRate, g0, g1, t);
         if (p.noise_on > .5) y += this.noise.tick(Math.random() * 2 - 1) * p.noise_level * a;
         if (p.form_on > .5) {
           let fs = 0;
@@ -114,10 +138,11 @@ if (typeof registerProcessor === 'function') {
         eL[this.echoPos] = (p.echo_on > .5 ? y : 0) + lpS[1] * p.echo_fb + 1e-20;
         eR[this.echoPos] = lpS[0] * p.echo_fb + 1e-20;
         this.echoPos = (this.echoPos + 1) % size;
-        L[s] = y + p.echo_mix * lpS[0];
-        if (R) R[s] = y + p.echo_mix * lpS[1];
+        const d = duck0 + (duck1 - duck0) * t;
+        L[s] = (y + p.echo_mix * lpS[0]) * d;
+        if (R) R[s] = (y + p.echo_mix * lpS[1]) * d;
       }
-      this.f0 = f0; this.amp = amp;
+      this.f0 = f0; this.amp = amp; this.duck = duck1;
       if (++this.blocks % 8 === 0) this.port.postMessage({ f0, amp });
       return true;
     }

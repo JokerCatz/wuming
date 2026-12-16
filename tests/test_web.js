@@ -15,4 +15,23 @@ const c = {};
 for (const m of hdr.matchAll(/X\((\w+),\s*[-\d.f]+,\s*[-\d.f]+,\s*([-\d.]+)f?\)/g)) c[m[1]] = +m[2];
 const bad = Object.keys({ ...c, ...DEFAULTS }).filter(k => c[k] !== DEFAULTS[k]);
 check(Object.keys(c).length > 40 && !bad.length, `defaults match theremin.h (${Object.keys(c).length} params) ${bad}`);
+// realtime path: gains computed once per 128-sample block must stay close to the per-sample reference
+vm.runInContext('globalThis.api3 = { harmonicGains, oscTick };', ctx);
+const { harmonicGains, oscTick } = ctx.api3;
+const s2 = { phase: 0 }, g0 = new Float64Array(11), g1 = new Float64Array(11);
+let worstBlock = 0;
+for (let b0 = 0; b0 < d.length / 3; b0 += 128) {
+  const n = Math.min(128, d.length / 3 - b0), e = b0 + n - 1;
+  harmonicGains(DEFAULTS, d[b0 * 3], d[b0 * 3 + 1], 48000, g0);
+  harmonicGains(DEFAULTS, d[e * 3], d[e * 3 + 1], 48000, g1);
+  for (let j = 0; j < n; j++) { const i = (b0 + j) * 3; worstBlock = Math.max(worstBlock, Math.abs(oscTick(s2, d[i], d[i + 1], 48000, g0, g1, j / (n - 1 || 1)) - d[i + 2])); }
+}
+check(worstBlock < 2e-3, `block-rate gains: max |JS - python| = ${worstBlock}`);
+vm.runInContext(fs.readFileSync('web/song.js', 'utf8') + '\n;globalThis.api2 = { parseSong, renderSong };', ctx);
+const { parseSong, renderSong } = ctx.api2;
+const js = renderSong(parseSong(fs.readFileSync('songs/04_going_home.song', 'utf8')), DEFAULTS);
+const cp = fs.readFileSync('build/song_c.perf', 'utf8').trim().split('\n').slice(1).map(l => l.split(' ').map(Number));
+let df = 0, da = 0;
+cp.forEach(([f, a], i) => { df = Math.max(df, Math.abs(f - js.f0[i])); da = Math.max(da, Math.abs(a - js.amp[i])); });
+check(js.f0.length === cp.length && df < .01 && da < .001, `song curve matches C: ${cp.length} frames, max df ${df.toFixed(4)} Hz`);
 process.exit(fails ? 1 : 0);

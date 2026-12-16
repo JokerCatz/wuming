@@ -1,0 +1,15 @@
+# 單簧管：鋸齒波基底壓掉偶次，幾乎不 vibrato，換音俐落
+wave = 1
+even_db = -26
+tilt_db = -1.3
+noise_on = 1
+noise_level = 0.008
+noise_freq = 3000
+lp_on = 1
+lp_hz = 4500
+rev_time = 0.6
+rev_wet = 0.25
+vib_rate = 5
+vib_depth = 5
+glide_ms = 14
+master = 0.334

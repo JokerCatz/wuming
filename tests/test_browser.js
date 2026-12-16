@@ -45,20 +45,23 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   await touch('touchEnd');
   await sleep(2500);
   check(await peak() < 0.003, 'lifting the finger fades to silence');
-  await tap('#demo');
-  await sleep(1200);
-  check(await peak() > 0.02, 'demo playback makes sound');
+  for (const s of ['01_carol', '02_swan', '03_vocalise', '04_going_home']) {
+    await tap(`#songs button[data-name="${s}"]`);
+    await sleep(900);
+    check(await js('playing') === s && await peak() > 0.02, `song ${s} plays`);
+  }
   if (shot) {
     await js('scrollTo(0,0)'); await sleep(400);
     const r = await cmd('Page.captureScreenshot'); fs.writeFileSync(shot, Buffer.from(r.result.data, 'base64'));
   }
-  await tap('#presets button[data-name="05_voice_ish"]');
-  await sleep(700);
-  check(await js('p.form_on === 1 && playing'), 'switching template keeps the demo running');
-  check(await peak() > 0.01, 'formant template makes sound');
-  await tap('#demo');
-  await sleep(2500);
-  check(await peak() < 0.003, 'stopping the demo goes silent');
+  for (const n of ['02_eyck_dry', '03_eyck_echo', '04_cello_ish', '09_violin', '05_voice_ish', '07_clarinet', '06_flute_ish', '08_musical_saw']) {
+    await tap(`#presets button[data-name="${n}"]`);
+    check(await js(`document.querySelector('#presets .on').dataset.name`) === n && await peak() > 0.01, `instrument ${n} sounds, song keeps running`);
+  }
+  check(await js('p.vib_depth === 65 && p.glide_ms === 170 && exprKey === "6.3,65,170"'), 'instrument brings its own vibrato and glide');
+  await tap('#songs button[data-name="04_going_home"]');
+  await sleep(4500);
+  check(await js('playing === null') && await peak() < 0.01, 'tapping the song again stops it');
 })().catch(e => { console.error(e); fails++; }).finally(async () => {
   chrome.kill(); await sleep(500);
   fs.rmSync(dir, { recursive: true, force: true });

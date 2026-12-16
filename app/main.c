@@ -1,5 +1,5 @@
 /* SDL2 front end for the theremin core. */
-#include "../core/files.h"
+#include "../core/song.h"
 #include <SDL.h>
 #include <SDL_ttf.h>
 #include <dirent.h>
@@ -94,7 +94,21 @@ static int first_row(int col) {
 }
 static char status[256];
 
+static th_song song;               /* loaded score, if the current performance is a .song */
+static float song_expr[3];
+static void render_song(void) {
+    th_perf p, old;
+    if (!song.n || th_song_render(&song, &cur, &p)) return;
+    song_expr[0] = cur.vib_rate; song_expr[1] = cur.vib_depth; song_expr[2] = cur.glide_ms;
+    SDL_LockAudioDevice(dev);
+    old = au.perf; au.perf = p; /* same length, so the play position stays valid */
+    SDL_UnlockAudioDevice(dev);
+    th_perf_free(&old);
+}
+
 static void apply(void) {
+    if (song.n && (song_expr[0] != cur.vib_rate || song_expr[1] != cur.vib_depth || song_expr[2] != cur.glide_ms))
+        render_song();
     SDL_LockAudioDevice(dev);
     th_apply(au.eng, &cur);
     au.master = cur.master;
@@ -118,6 +132,12 @@ static int scan(const char *dir, const char *ext, char out[][128]) {
     for (int i = skip; i < n; i++) memcpy(out[i - skip], all[i], 128);
     return n - skip;
 }
+static void scan_perfs(void) { /* songs first, then recorded / extracted performances */
+    static char more[LIST_MAX][128];
+    n_perfs = scan("songs", ".song", perfs);
+    int k = scan("perf", ".perf", more);
+    for (int i = 0; i < k && n_perfs < LIST_MAX; i++) memcpy(perfs[n_perfs++], more[i], 128);
+}
 static int find(char list[][128], int n, const char *path) {
     for (int i = 0; i < n; i++) if (!strcmp(list[i], path)) return i;
     return -1;
@@ -133,13 +153,20 @@ static void load_preset(const char *path) {
 
 static void load_perf(const char *path) {
     th_perf p;
-    if (th_perf_load(path, &p)) { snprintf(status, sizeof status, "讀不了演奏檔：%s", path); return; }
+    th_song s = {0};
+    const char *dot = strrchr(path, '.');
+    int is_song = dot && !strcmp(dot, ".song");
+    if (is_song ? th_song_load(path, &s) || th_song_render(&s, &cur, &p) : th_perf_load(path, &p)) {
+        th_song_free(&s); snprintf(status, sizeof status, "讀不了演奏檔：%s", path); return; }
+    th_song_free(&song);
+    song = s;
+    song_expr[0] = cur.vib_rate; song_expr[1] = cur.vib_depth; song_expr[2] = cur.glide_ms;
     float *orig = NULL; int frames = 0;
     char wav[512];
     snprintf(wav, sizeof wav, "%.*s.wav", (int)(strlen(path) > 5 ? strlen(path) - 5 : 0), path);
-    SDL_AudioSpec s; Uint8 *buf; Uint32 len;
-    if (SDL_LoadWAV(wav, &s, &buf, &len)) {
-        if (s.format == AUDIO_S16LSB && s.channels == 2 && s.freq == TH_SR && len >= 4) {
+    SDL_AudioSpec spec_in; Uint8 *buf; Uint32 len;
+    if (!is_song && SDL_LoadWAV(wav, &spec_in, &buf, &len)) {
+        if (spec_in.format == AUDIO_S16LSB && spec_in.channels == 2 && spec_in.freq == TH_SR && len >= 4) {
             frames = len / 4;
             orig = malloc(frames * 2 * sizeof(float));
             if (orig) for (int i = 0; i < frames * 2; i++) orig[i] = ((Sint16 *)buf)[i] / 32768.f;
@@ -175,7 +202,7 @@ static void toggle_record(void) {
     strftime(path, sizeof path, "perf/rec_%Y%m%d_%H%M%S.perf", localtime(&t));
     th_perf p = {au.rec_n, au.rec_f0, au.rec_amp};
     if (th_perf_save(path, &p)) { snprintf(status, sizeof status, "存不了：%s", path); return; }
-    n_perfs = scan("perf", ".perf", perfs);
+    scan_perfs();
     load_perf(path);
 }
 
@@ -245,6 +272,11 @@ static void build_ui(void) {
     HEAD(rev_on);
     S(rev_time, 0.1f, 4, 1, "長度", "s");
     S(rev_wet, 0, 1, 0, "濕度", "");
+    y += 31; /* "樂器" header */
+    S(wave, 0, 1, 0, "諧波基底 量測→鋸齒", "");
+    S(vib_rate, 0, 10, 0, "vibrato 速度（歌）", "Hz");
+    S(vib_depth, 0, 100, 0, "vibrato 深度（歌）", "cents");
+    S(glide_ms, 5, 400, 1, "滑音時間（歌）", "ms");
     add_slider(&cur.master, 0, 1, 0, "總音量", "", 20, 862);
     sliders[n_sliders - 1].r.w = 420;
     add_slider(&cur.octave, -3, 3, 0, "八度", "", 460, 862);
@@ -377,7 +409,7 @@ static void draw(void) {
     }
 
     text(font, 20, 710, 150, 158, 175, "template（音色）");
-    text(font, 460, 710, 150, 158, 175, "演奏（也可以把 .perf 拖進視窗）");
+    text(font, 460, 710, 150, 158, 175, "歌 / 演奏（也可以把 .song .perf 拖進視窗）");
     for (int col = 0; col < 2; col++) {
         int n = col ? n_perfs : n_presets;
         for (int i = 0; i < n && i < 6; i++) {
@@ -391,6 +423,8 @@ static void draw(void) {
     }
 
     text(font, 900, 12, 150, 158, 175, "諧波");
+    for (int i = 0; i < n_sliders; i++)
+        if (sliders[i].v == &cur.wave) text(font, 900, sliders[i].r.y - 24, 150, 158, 175, "樂器");
     static const char *tn[] = {"Noise", "Formant 共鳴峰（拖點：左右 = 頻率，上下 = 強度）", "Low-pass 濾波", "Echo", "殘響"};
     for (int i = 0; i < n_toggles; i++) {
         int on = *toggles[i].v > .5f;
@@ -619,6 +653,17 @@ static int selftest(const char *shot) {
     load_preset("presets/04_cello_ish.preset");
     frames_for(500);
     expect(au.playing, "switching template keeps the performance running");
+    load_preset("presets/07_clarinet.preset");
+    load_perf("songs/02_swan.song");
+    frames_for(500);
+    expect(song.n > 100 && peak_over(1500) > 0.02, "a .song plays");
+    int len_before = au.perf.n; double sum_before = 0, sum_after = 0;
+    for (int i = 0; i < 2000; i++) sum_before += au.perf.f0[i];
+    double pos_before = au.pos;
+    load_preset("presets/08_musical_saw.preset");
+    for (int i = 0; i < 2000; i++) sum_after += au.perf.f0[i];
+    expect(au.perf.n == len_before && fabs(sum_after - sum_before) > 1 && au.pos >= pos_before,
+           "switching instrument re-phrases the song without restarting it");
     press(B_REC);
     mouse(SDL_MOUSEBUTTONDOWN, pad.x + 300, pad.y + 150);
     frames_for(1200);
@@ -627,7 +672,7 @@ static int selftest(const char *shot) {
     press(B_REC);
     expect(sel_perf >= 0 && strstr(perfs[sel_perf], "/rec_") && au.perf.n > 80 && au.playing, "R records a drag, saves it and loops it");
     if (sel_perf >= 0 && strstr(perfs[sel_perf], "/rec_")) remove(perfs[sel_perf]);
-    n_perfs = scan("perf", ".perf", perfs);
+    scan_perfs();
     cur.rev_wet = 0.61f;
     press(B_SAVE);
     th_params saved = {0};
@@ -679,7 +724,7 @@ int main(int argc, char **argv) {
 
     th_defaults(&cur); loaded = slot[0] = slot[1] = cur;
     n_presets = scan("presets", ".preset", presets);
-    n_perfs = scan("perf", ".perf", perfs);
+    scan_perfs();
     build_ui();
     load_preset("presets/01_eyck_dlev.preset");
     slot[1] = cur;

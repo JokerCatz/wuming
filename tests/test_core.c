@@ -2,6 +2,7 @@
 #include <math.h>
 #include "../core/files.h"
 #include "../core/reverb.h"
+#include "../core/song.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +85,21 @@ static void engine(void) {
     th_free(e);
 }
 
+static void songs(void) {
+    th_song s = {0};
+    CHECK(!th_song_load("songs/04_going_home.song", &s) && s.n > 40 && s.tempo == 66 && s.midi[0] == 64, "song parses");
+    th_params p; th_defaults(&p);
+    th_perf a = {0}, b = {0};
+    CHECK(!th_song_render(&s, &p, &a) && a.n > 1000 && a.amp[a.n - 1] == 0, "song renders and ends silent");
+    th_perf_save("build/song_c.perf", &a);
+    p.vib_depth = 80; p.glide_ms = 250;
+    CHECK(!th_song_render(&s, &p, &b) && b.n == a.n && memcmp(a.f0, b.f0, a.n * sizeof(float)), "expression changes the curve, not the length");
+    th_perf_free(&a); th_perf_free(&b); th_song_free(&s);
+    FILE *f = fopen("build/bad.song", "w"); fputs("tempo 90\nH9 banana\n", f); fclose(f);
+    CHECK(th_song_load("build/bad.song", &s) && s.n == 0, "garbage song rejected");
+}
+
 int main(void) {
-    golden_dry(); files(); convolution(); engine();
+    golden_dry(); files(); convolution(); engine(); songs();
     return fails != 0;
 }

@@ -1,0 +1,10 @@
+# 鋸琴：接近 sine，大 vibrato、慢滑音、長殘響
+wave = 1
+even_db = -6
+tilt_db = -10
+rev_time = 2.2
+rev_wet = 0.5
+vib_rate = 6.3
+vib_depth = 65
+glide_ms = 170
+master = 0.266
