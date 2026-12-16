@@ -56,6 +56,7 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   }
   for (const n of ['02_eyck_dry', '03_eyck_echo', '04_cello_ish', '09_violin', '05_voice_ish', '07_clarinet', '06_flute_ish', '08_musical_saw']) {
     await tap(`#presets button[data-name="${n}"]`);
+    for (let i = 0; i < 40 && await js(`document.querySelector('#presets .on').dataset.name`) !== n; i++) await sleep(200);
     check(await js(`document.querySelector('#presets .on').dataset.name`) === n && await peak() > 0.01, `instrument ${n} sounds, song keeps running`);
   }
   check(await js('p.vib_depth === 65 && p.glide_ms === 170 && exprKey === "6.3,65,170"'), 'instrument brings its own vibrato and glide');

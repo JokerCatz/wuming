@@ -53,7 +53,9 @@ let p, ctx, node, dry, wet, rev = null, irTimer = 0, master, analyser, starting;
 let playing = null, song = null, state = { f0: 440, amp: 0 };
 const $ = s => document.querySelector(s);
 
+let presetWanted = null;
 async function loadPreset(name) {
+  presetWanted = name;
   const res = await fetch(`../presets/${name}.preset`);
   if (!res.ok) throw new Error(`讀不到 template ${name} (${res.status})`);
   const next = { ...DEFAULTS };
@@ -61,6 +63,7 @@ async function loadPreset(name) {
     const m = line.match(/^\s*([a-z0-9_]+)\s*=\s*(-?[\d.]+)/);
     if (m && m[1] in next) next[m[1]] = +m[2];
   }
+  if (presetWanted !== name) return; // a later tap won
   p = next;
   document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
   syncSliders(); apply(true);
