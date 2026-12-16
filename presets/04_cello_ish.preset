@@ -1,0 +1,10 @@
+# 起點，未校準：全諧波 + 大提琴琴身 formant (D-Lev 手冊) + 一點弓噪
+octave = -1
+even_db = 26
+form_on = 1
+form_q = 7
+noise_on = 1
+noise_level = 0.025
+lp_on = 1
+lp_hz = 3400
+rev_time = 0.7

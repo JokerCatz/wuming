@@ -1,0 +1,6 @@
+# 起點，未校準：近似純音
+odd_db = -18
+even_db = -10
+tilt_db = -4
+rev_time = 0.9
+rev_wet = 0.42

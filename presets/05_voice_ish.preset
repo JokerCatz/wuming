@@ -1,0 +1,16 @@
+# 起點，未校準：人聲 formant (D-Lev fem_1) + 音量越大越亮
+even_db = 20
+vol_bright = 4
+form_on = 1
+form_q = 6
+f1_hz = 392
+f1_amt = 1.4
+f2_hz = 1017
+f2_amt = 2
+f3_hz = 1245
+f3_amt = 1.8
+f4_hz = 3839
+f4_amt = 0.8
+f5_amt = 0
+f6_amt = 0
+rev_time = 0.6

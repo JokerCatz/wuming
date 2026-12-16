@@ -1,0 +1,57 @@
+# wuming 嗚鳴
+
+**線上試玩（手機可用）：https://jokercatz.github.io/wuming/**
+
+兩軸（音高 / 音量）+ 一組設定值 → PCM 的 theremin 合成器。C11 核心 + SDL2 介面，另有 Web Audio 版。
+預設音色的諧波比例量自 Carolina Eyck 演奏 D-Lev 的一段錄音，以耳朵比對定案。
+本專案與 Carolina Eyck、D-Lev、Moog 均無關聯；repo 不含其錄音、影片或文件。
+
+## 跑起來
+```sh
+make run          # 需要 SDL2、SDL2_ttf、Noto Sans CJK
+make test         # 核心測試（含與試聽版逐 sample 比對，需要下面的 venv）
+```
+Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bin/pip install numpy scipy`（另需 ffmpeg）。
+
+`carol_of_the_bells` 演奏檔是從錄音抽出來的，沒有放進 repo；用下面「加一首新歌」的方式產生自己的。
+（`./build/wuming --selftest shot.bmp` 會用到它。）
+
+## 操作
+| | |
+|---|---|
+| 左邊大區塊按住拖拉 | 演奏：左右 = 音高，上下 = 音量，放開收音 |
+| 點 template / 演奏清單 | 換音色 / 換曲子，兩者互不影響（超過 6 個用滾輪捲） |
+| `Space` | 播放 / 停止目前的演奏（loop） |
+| `O` | 播放中切換「原音 / 合成」對照 |
+| `R` | 錄下你的拖拉，再按一次存成 `perf/rec_*.perf` 並開始 loop |
+| `S` | 目前設定存成 `presets/user_*.preset` |
+| `A` `B` 或 `Tab` | 兩組設定快速對照 |
+| 右鍵點參數 | 回到 template 的值 |
+
+## 兩種檔案
+- `presets/*.preset`：template = 音色 + 效果。純文字 `key = value`，沒寫的 key 用預設值。
+  `01`–`03` 來自實測；`04`–`06` 只是未校準的起點。
+- `perf/*.perf`：演奏 = 每秒 100 筆 `基頻Hz 音量`。同名 `.wav` 存在時可以按 `O` 對照原音。
+
+## 加一首新歌
+```sh
+.venv/bin/python tools/extract.py 某影片.mp4 perf/歌名
+# 旋律範圍不同或追到伴奏時：--lo 150 --hi 1200
+```
+重開 app 就會出現在清單（或直接把 `.perf` 拖進視窗）。主旋律越單純越準。
+
+不開介面直接輸出 WAV：
+```sh
+make build/render
+./build/render perf/carol_of_the_bells.perf presets/01_eyck_dlev.preset out.wav
+```
+
+## 結構
+- `core/` 純 C11 + libm 的引擎，**不依賴 SDL**，移植搬這個資料夾。入口是
+  `th_process(engine, f0_hz, amp, out, frames)`；接 MIDI 或感測器就是換誰來給 `f0` 和 `amp`。
+- - `app/` SDL2 介面　`web/` 網頁版（AudioWorklet，引擎是 `core/` 的移植，`make test` 會比對兩邊）
+- `tools/` render 與抽取　`docs/` 設計文件與分析腳本
+
+## 參考資料
+- [D-Lev](https://d-lev.com/)（Eric Wallin，手冊與原始碼公開）
+- [Open.Theremin](https://www.gaudi.ch/OpenTheremin/)

@@ -1,0 +1,10 @@
+.venv/
+build/
+__pycache__/
+# third-party material kept locally for research; not ours to redistribute
+docs/research/*
+!docs/research/spike/
+# performances extracted from recordings, and personal takes/templates
+perf/*
+!perf/.gitkeep
+presets/user_*.preset

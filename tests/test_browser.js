@@ -1,0 +1,66 @@
+// End-to-end check of the web page in headless Chrome, emulating a phone with real touch events.
+// usage: node --experimental-websocket tests/test_browser.js <url> [screenshot.png]
+const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+const [url, shot] = process.argv.slice(2);
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wuming-chrome-'));
+const chrome = spawn('google-chrome', ['--headless=new', '--remote-debugging-port=9377', '--mute-audio', '--no-first-run',
+  '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${dir}`, 'about:blank'], { stdio: 'ignore' });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let fails = 0;
+const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fails += !ok; };
+(async () => {
+  let page;
+  for (let i = 0; i < 50 && !page; i++) {
+    await sleep(200);
+    page = await fetch('http://127.0.0.1:9377/json').then(r => r.json()).then(l => l.find(t => t.type === 'page')).catch(() => null);
+  }
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise(r => ws.onopen = r);
+  let id = 0; const wait = new Map();
+  ws.onmessage = e => { const m = JSON.parse(e.data); wait.get(m.id)?.(m); };
+  const cmd = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const js = async e => (await cmd('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })).result.result.value;
+  const peak = () => js(`new Promise(r => { let m = 0, n = 0; const b = new Float32Array(2048);
+    const t = setInterval(() => { if (analyser) { analyser.getFloatTimeDomainData(b); for (const v of b) m = Math.max(m, Math.abs(v)); }
+      if (++n === 12) { clearInterval(t); r(m); } }, 50); })`);
+  const touch = (type, x, y) => cmd('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const tap = async sel => {
+    const [x, y] = await js(`(() => { const e = document.querySelector('${sel}'); e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await touch('touchStart', x, y); await touch('touchEnd'); await sleep(300);
+  };
+  await cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await cmd('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await cmd('Page.enable');
+  await cmd('Page.navigate', { url });
+  await sleep(3500);
+  check(await js(`document.querySelector('#presets .on')?.dataset.name`) === '01_eyck_dlev', 'default template loads from presets/');
+  check(await js(`document.documentElement.scrollWidth <= 390`), 'no horizontal overflow at phone width');
+  await touch('touchStart', 190, 180);
+  await sleep(1500);
+  check(await peak() > 0.02, 'touching the pad makes sound');
+  await touch('touchMove', 320, 180);
+  await sleep(900);
+  const f = await js('state.f0');
+  check(f > 600 && f < 900, `dragging right raises the pitch (${Math.round(f)} Hz)`);
+  await touch('touchEnd');
+  await sleep(2500);
+  check(await peak() < 0.003, 'lifting the finger fades to silence');
+  await tap('#demo');
+  await sleep(1200);
+  check(await peak() > 0.02, 'demo playback makes sound');
+  if (shot) {
+    await js('scrollTo(0,0)'); await sleep(400);
+    const r = await cmd('Page.captureScreenshot'); fs.writeFileSync(shot, Buffer.from(r.result.data, 'base64'));
+  }
+  await tap('#presets button[data-name="05_voice_ish"]');
+  await sleep(700);
+  check(await js('p.form_on === 1 && playing'), 'switching template keeps the demo running');
+  check(await peak() > 0.01, 'formant template makes sound');
+  await tap('#demo');
+  await sleep(2500);
+  check(await peak() < 0.003, 'stopping the demo goes silent');
+})().catch(e => { console.error(e); fails++; }).finally(async () => {
+  chrome.kill(); await sleep(500);
+  fs.rmSync(dir, { recursive: true, force: true });
+  process.exit(fails ? 1 : 0);
+});

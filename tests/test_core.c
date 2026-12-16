@@ -1,0 +1,90 @@
+#include "../core/theremin.h"
+#include <math.h>
+#include "../core/files.h"
+#include "../core/reverb.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int fails;
+#define CHECK(ok, ...) do { printf("%s ", (ok) ? "  ok  " : " FAIL "); printf(__VA_ARGS__); puts(""); fails += !(ok); } while (0)
+
+static void golden_dry(void) {
+    FILE *f = fopen("build/golden.f64", "rb");
+    th_params p; th_defaults(&p);
+    double row[3], ph = 0, worst = 0; int n = 0;
+    while (f && fread(row, 8, 3, f) == 3) {
+        double d = fabs(th_osc_sample(&p, &ph, row[0], row[1]) - row[2]);
+        if (!(d <= worst)) worst = d;
+        n++;
+    }
+    if (f) fclose(f);
+    CHECK(n == 96000 && worst < 1e-3, "golden_dry: %d samples, max |C - python| = %g", n, worst);
+}
+
+static void files(void) {
+    th_params a, b; th_defaults(&a); a.rev_time = 1.25f; a.h5 = -7;
+    CHECK(!th_preset_save("build/t.preset", &a) && !th_preset_load("build/t.preset", &b)
+          && !memcmp(&a, &b, sizeof a), "preset roundtrip");
+    FILE *f = fopen("build/bad", "w"); fputs("\x01garbage\n???", f); fclose(f);
+    b = a;
+    CHECK(th_preset_load("build/bad", &b) && !memcmp(&a, &b, sizeof a), "garbage preset rejected, target untouched");
+    f = fopen("build/wild.preset", "w"); fputs("rev_wet = 99\nnot_a_key = 3\n", f); fclose(f);
+    CHECK(!th_preset_load("build/wild.preset", &b) && b.rev_wet == 1, "out-of-range clamped, unknown key ignored");
+    float hz[3] = {440, 441, 442}, am[3] = {0, .5, 1};
+    th_perf p = {3, hz, am}, q = {0};
+    CHECK(!th_perf_save("build/t.perf", &p) && !th_perf_load("build/t.perf", &q) && q.n == 3 && q.f0[2] == 442, "perf roundtrip");
+    th_perf_free(&q);
+    CHECK(th_perf_load("build/bad", &q) && q.n == 0, "garbage perf rejected");
+    f = fopen("build/empty.perf", "w"); fclose(f);
+    CHECK(th_perf_load("build/empty.perf", &q), "empty perf rejected");
+}
+
+static void convolution(void) {
+    enum { L = 1000, M = 4000 };
+    static float ir[L], x[M];
+    srand(3);
+    for (int i = 0; i < L; i++) ir[i] = rand() / (float)RAND_MAX - .5f;
+    for (int i = 0; i < M; i++) x[i] = rand() / (float)RAND_MAX - .5f;
+    th_reverb *r = th_reverb_new(L); th_reverb_set_ir(r, ir, ir, L);
+    double worst = 0;
+    for (int n = 0; n < M; n++) {
+        float in[2] = {x[n], x[n]}, out[2];
+        th_reverb_tick(r, in, out);
+        double ref = 0; int m = n - TH_REV_BLOCK;
+        for (int k = 0; k < L && k <= m; k++) ref += (double)ir[k] * x[m - k];
+        double d = fabs(out[0] - ref) / 10; if (!(d <= worst)) worst = d;
+    }
+    th_reverb_free(r);
+    CHECK(worst < 1e-4, "partitioned == direct convolution (%g)", worst);
+}
+
+static void engine(void) {
+    th_engine *e = th_new(); float buf[512];
+    th_params p;
+    int finite = 1;
+    for (int c = 0; c < 2; c++) {
+#define X(n, lo, hi, d) p.n = c ? hi : lo;
+        TH_PARAMS(X)
+#undef X
+        th_apply(e, &p);
+        for (int i = 0; i < 400; i++) {
+            th_process(e, i & 1 ? 20 : 8000, (i / 7) & 1, buf, 256);
+            for (int k = 0; k < 512; k++) finite &= isfinite(buf[k]) && fabsf(buf[k]) <= 1;
+        }
+    }
+    CHECK(finite, "all-min / all-max params stay finite and in range");
+    th_free(e);
+    e = th_new();
+    for (int i = 0; i < 200; i++) th_process(e, 440, 1, buf, 256);
+    double on = 0, off = 0;
+    for (int k = 0; k < 512; k++) on = fmax(on, fabsf(buf[k]));
+    for (int i = 0; i < 400; i++) th_process(e, 440, 0, buf, 256);
+    for (int k = 0; k < 512; k++) off = fmax(off, fabsf(buf[k]));
+    CHECK(on > .05 && off < on / 1000, "sounds when played, < -60 dB after release (%g -> %g)", on, off);
+    th_free(e);
+}
+
+int main(void) {
+    golden_dry(); files(); convolution(); engine();
+    return fails != 0;
+}

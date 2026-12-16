@@ -1,0 +1,3 @@
+# 同上 + echo（echo 數值未量測，是起點）
+rev_time = 0.8
+echo_on = 1
