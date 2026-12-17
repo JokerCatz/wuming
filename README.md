@@ -40,7 +40,10 @@ Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bi
 - `08_ave_verum`：Mozart K.618，四部取自 Klaus Rettinghaus 為 [Mutopia Project](https://www.mutopiaproject.org) 排版的譜（Reinecke 改編），
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；本專案轉成 `.song` 並加上約略的力度。這個檔案不在 MIT 範圍內，依 CC BY 4.0 使用。
 
-網頁版的觸控區支援多指，最多五個聲部。
+- `09_bang_chhun_hong` 望春風、`10_u_ia_hue` 雨夜花：旋律為鄧雨賢原作（公版），各以兩份公開譜交叉核對，和聲與力度是本專案自己寫的。
+
+網頁版的觸控區支援多指，最多五個聲部。網址加 `#` 可以直接開某首歌，例如
+[#bang-chhun-hong](https://jokercatz.github.io/wuming/#bang-chhun-hong)、[#u-ia-hue](https://jokercatz.github.io/wuming/#u-ia-hue)。
 
 ## 三種檔案
 - `songs/*.song`：只有音符（`G4 1.5` = 音名 拍數，`R` 休止）。vibrato 和滑音由當下的 template 決定。

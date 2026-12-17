@@ -26,11 +26,14 @@
   legend button { padding: 6px 13px; }
   fieldset.off label { opacity: .4; }
   fieldset p { margin: 2px 0 4px; color: #969eaf; font-size: 12px; }
+  #gate { position: absolute; inset: 0; margin: auto; width: max-content; max-width: 90%; height: max-content;
+          padding: 14px 22px; background: #2e6e65; font-size: 17px; }
+  #gate[hidden] { display: none; }
   .hint { color: #969eaf; font-size: 12px; margin-top: 14px; }
   #err { color: #ff8c7a; }
 </style>
 <header><h1>wuming 嗚鳴</h1><span>theremin</span><a href="https://github.com/JokerCatz/wuming">GitHub</a></header>
-<div id="pad"><canvas></canvas></div>
+<div id="pad"><canvas></canvas><button id="gate" hidden></button></div>
 <div id="err"></div>
 <h2>歌</h2>
 <div class="row" id="songs"></div>
@@ -51,8 +54,10 @@ const PRESETS = [
   ['07_clarinet', '單簧管'], ['06_flute_ish', '笛'], ['08_musical_saw', '鋸琴'],
 ];
 const SONGS = [
-  ['08_ave_verum', 'Ave verum corpus'], ['07_shchedryk_arr', 'Shchedryk · 編曲'],
-  ['02_swan', '天鵝'], ['03_vocalise', 'Vocalise'], ['04_going_home', '念故鄉'],
+  // [file, label, link: page.html#link plays it]
+  ['09_bang_chhun_hong', '望春風', 'bang-chhun-hong'], ['10_u_ia_hue', '雨夜花', 'u-ia-hue'],
+  ['08_ave_verum', 'Ave verum corpus', 'ave-verum'], ['07_shchedryk_arr', 'Shchedryk · 編曲', 'shchedryk'],
+  ['02_swan', '天鵝', 'swan'], ['03_vocalise', 'Vocalise', 'vocalise'], ['04_going_home', '念故鄉', 'going-home'],
 ];
 const SLIDERS = [
   ['odd_db', '奇次諧波', -40, 18, 1, 'dB'], ['even_db', '偶次諧波', -40, 40, 1, 'dB'],
@@ -202,25 +207,48 @@ function setSong(name) {
   document.querySelectorAll('#songs button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
 }
 let wanted = null;
-for (const [name, label] of SONGS) {
+async function playSong(name, label) {
+  $('#gate').hidden = true;
+  const ready = start();
+  wanted = name;
+  try {
+    const res = await fetch(`../songs/${name}.song`);
+    if (!res.ok) throw new Error(`讀不到 ${label} (${res.status})`);
+    const next = parseSong(await res.text());
+    next.presets = await Promise.all(next.parts.slice(1).map(part => fetchPreset(part.preset)));
+    await ready;
+    if (wanted !== name) return; // a later tap won
+    song = next; setSong(name);
+  } catch (e) { $('#err').textContent = e.message; }
+}
+function setLink(link) { history.replaceState(null, '', link ? '#' + link : location.pathname + location.search); }
+for (const [name, label, link] of SONGS) {
   const b = document.createElement('button');
   b.textContent = '▶ ' + label; b.dataset.name = name;
-  b.onclick = async () => {
-    const ready = start();
-    if (playing === name) return setSong(null);
-    wanted = name;
-    try {
-      const res = await fetch(`../songs/${name}.song`);
-      if (!res.ok) throw new Error(`讀不到 ${label} (${res.status})`);
-      const next = parseSong(await res.text());
-      next.presets = await Promise.all(next.parts.slice(1).map(part => fetchPreset(part.preset)));
-      await ready;
-      if (wanted !== name) return; // a later tap won
-      song = next; setSong(name);
-    } catch (e) { $('#err').textContent = e.message; }
+  b.onclick = () => {
+    if (playing === name) { start(); setLink(null); return setSong(null); }
+    setLink(link); playSong(name, label);
   };
   $('#songs').append(b);
 }
+
+// #link in the address plays that song: at once if the browser allows it, otherwise after one tap
+function songFromLink() {
+  let want = location.hash.slice(1);
+  try { want = decodeURIComponent(want); } catch {}
+  return SONGS.find(([, label, link]) => want && (want === link || want === label));
+}
+async function openLink() {
+  const hit = songFromLink();
+  $('#gate').hidden = !hit;
+  if (!hit || playing === hit[0]) { $('#gate').hidden = true; return; }
+  $('#gate').textContent = '▶ 點一下播放 ' + hit[1];
+  $('#gate').onclick = () => playSong(hit[0], hit[1]);
+  await start();
+  for (let i = 0; i < 8 && ctx.state !== 'running'; i++) await new Promise(r => setTimeout(r, 100));
+  if (ctx.state === 'running' && !$('#gate').hidden && songFromLink() === hit) playSong(hit[0], hit[1]);
+}
+addEventListener('hashchange', openLink);
 
 for (const [name, label] of PRESETS) {
   const b = document.createElement('button');
@@ -257,6 +285,8 @@ function send(f) {
   node?.port.postMessage({ input: { slot: f.slot, f0: f.f0, vol: v } });
 }
 pad.addEventListener('pointerdown', async e => {
+  if (e.target.id === 'gate') return;
+  $('#gate').hidden = true;
   const used = new Set([...fingers.values()].map(f => f.slot));
   const free = [0, 1, 2, 3, 4].filter(i => !used.has(i));
   if (!free.length) return;
@@ -315,6 +345,6 @@ function draw() {
 <script src="song.js"></script>
 <script>
 loadPreset('01_eyck_dlev').catch(e => $('#err').textContent = e.message);
-p = { ...DEFAULTS }; syncSliders(); draw();
+p = { ...DEFAULTS }; syncSliders(); draw(); openLink();
 </script>
 </html>

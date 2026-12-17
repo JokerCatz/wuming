@@ -64,7 +64,7 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   await cmd('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await sleep(2500);
   check((await sounding()).length === 0 && await js('fingers.size') === 0 && await peak() < 0.003, 'lifting all fingers silences every voice');
-  for (const s of ['08_ave_verum', '02_swan', '03_vocalise', '07_shchedryk_arr', '04_going_home']) {
+  for (const s of ['09_bang_chhun_hong', '10_u_ia_hue', '08_ave_verum', '02_swan', '03_vocalise', '07_shchedryk_arr', '04_going_home']) {
     await tap(`#songs button[data-name="${s}"]`);
     for (let i = 0; i < 40 && await js('playing') !== s; i++) await sleep(200);
     await sleep(900);
@@ -97,6 +97,29 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   await tap('#songs button[data-name="04_going_home"]');
   await sleep(4500);
   check(await js('playing === null') && await peak() < 0.01, 'tapping the song again stops it');
+  await tap('#songs button[data-name="10_u_ia_hue"]');
+  check(await js('location.hash') === '#u-ia-hue', 'picking a song puts its link in the address bar');
+  const open = async (query, hash) => {
+    await cmd('Page.navigate', { url: url + '?' + query + hash });
+    await sleep(5000);
+  };
+  await open('a', '#bang-chhun-hong');
+  check(await js(`playing === '09_bang_chhun_hong' && document.querySelector('#gate').hidden`) && await peak() > 0.02, 'a #link plays at once when autoplay is allowed');
+  await open('b', '#' + encodeURIComponent('雨夜花'));
+  check(await js(`playing === '10_u_ia_hue'`), 'a link with the Chinese title works too');
+  await open('c', '#no-such-song');
+  check(await js(`playing === null && document.querySelector('#gate').hidden`), 'an unknown #link does nothing');
+  await cmd('Page.addScriptToEvaluateOnNewDocument', { source: `
+    window.__locked = true;
+    addEventListener('touchstart', () => window.__locked = false, true);
+    const d = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'state');
+    Object.defineProperty(BaseAudioContext.prototype, 'state', { get() { return window.__locked ? 'suspended' : d.get.call(this); } });` });
+  await open('d', '#bang-chhun-hong');
+  check(await js(`playing === null && !document.querySelector('#gate').hidden`), 'when autoplay is blocked a play button waits on the pad');
+  if (shot) { const r = await cmd('Page.captureScreenshot'); fs.writeFileSync(shot.replace('.png', '-gate.png'), Buffer.from(r.result.data, 'base64')); }
+  await tap('#gate');
+  await sleep(2500);
+  check(await js(`playing === '09_bang_chhun_hong' && document.querySelector('#gate').hidden && fingers.size === 0`) && await peak() > 0.02, 'one tap on it starts the song');
 })().catch(e => { console.error(e); fails++; }).finally(async () => {
   chrome.kill(); await sleep(500);
   fs.rmSync(dir, { recursive: true, force: true });
