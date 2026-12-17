@@ -41,8 +41,9 @@
   <p>D-Lev 沒有、我們自己加的：置中讓主音扎實，長尾巴是很輕的長殘響。</p>
   <div id="polish-sliders"></div>
 </fieldset>
-<div class="hint">按住上面的區域拖拉：左右 = 音高，上下 = 音量，放開收音。vibrato 要自己左右晃出來。<br>
-建議戴耳機；手機喇叭放不太出這個音色。沒聲音的話檢查靜音鍵和媒體音量。</div>
+<div class="hint">按住上面的區域拖拉：左右 = 音高，上下 = 音量，放開收音。vibrato 要自己左右晃出來。可以多指一起按，最多五個聲部。<br>
+建議戴耳機；手機喇叭放不太出這個音色。沒聲音的話檢查靜音鍵和媒體音量。<br>
+Ave verum corpus 譜：Klaus Rettinghaus / <a href="https://www.mutopiaproject.org" style="color:inherit">Mutopia Project</a>，CC BY 4.0。</div>
 <script>
 const PRESETS = [
   ['01_eyck_dlev', '嗚鳴'], ['10_eyck_plain', '嗚鳴 原版'], ['02_eyck_dry', '全乾'], ['03_eyck_echo', 'Echo'],
@@ -50,8 +51,8 @@ const PRESETS = [
   ['07_clarinet', '單簧管'], ['06_flute_ish', '笛'], ['08_musical_saw', '鋸琴'],
 ];
 const SONGS = [
-  ['01_carol', 'Carol of the Bells'], ['02_swan', '天鵝'], ['03_vocalise', 'Vocalise'], ['04_going_home', '念故鄉'],
-  ['05_shchedryk', 'Shchedryk · 旋律'], ['06_shchedryk_expr', 'Shchedryk · 演法'], ['07_shchedryk_arr', 'Shchedryk · 編曲'],
+  ['08_ave_verum', 'Ave verum corpus'], ['07_shchedryk_arr', 'Shchedryk · 編曲'],
+  ['02_swan', '天鵝'], ['03_vocalise', 'Vocalise'], ['04_going_home', '念故鄉'],
 ];
 const SLIDERS = [
   ['odd_db', '奇次諧波', -40, 18, 1, 'dB'], ['even_db', '偶次諧波', -40, 40, 1, 'dB'],
@@ -64,7 +65,8 @@ const POLISH = [
 ];
 const LO = 130.813, HI = 1046.502; // C3..C6: three octaves fit a phone screen
 let p, ctx, node, dry, wet, tailWet, revs = {}, irTimer = 0, master, analyser, starting;
-let playing = null, song = null, state = { f0: 440, amp: 0 };
+let playing = null, song = null, state = { f0: 440, amp: 0, voices: [] };
+const COLORS = ['#ffb054', '#5ac8fa', '#ff6f91', '#8fe36b', '#b794f6']; // one per finger or song part
 const $ = s => document.querySelector(s);
 
 async function fetchPreset(name) {
@@ -246,30 +248,37 @@ function syncSliders() {
 }
 
 const pad = $('#pad'), cv = pad.querySelector('canvas'), g = cv.getContext('2d');
-let finger = null;
-function send(e) {
+// Each finger owns a voice slot (= a colour) until it lifts.
+const fingers = new Map(), freedAt = [0, 0, 0, 0, 0]; // pointerId -> { slot, e, f0 }
+function send(f) {
   const r = pad.getBoundingClientRect(), c = v => Math.min(1, Math.max(0, v));
-  const u = c((e.clientX - r.left) / r.width), v = c(1 - (e.clientY - r.top) / r.height);
-  node?.port.postMessage({ input: { f0: LO * (HI / LO) ** u, vol: v } });
+  const u = c((f.e.clientX - r.left) / r.width), v = c(1 - (f.e.clientY - r.top) / r.height);
+  f.f0 = LO * (HI / LO) ** u;
+  node?.port.postMessage({ input: { slot: f.slot, f0: f.f0, vol: v } });
 }
-let last = null;
 pad.addEventListener('pointerdown', async e => {
-  if (finger !== null) return;
-  finger = e.pointerId; last = e;
+  const used = new Set([...fingers.values()].map(f => f.slot));
+  const free = [0, 1, 2, 3, 4].filter(i => !used.has(i));
+  if (!free.length) return;
+  // a lone finger is always the main voice; others take the slot that has been quiet longest
+  const slot = used.size ? free.sort((a, b) => freedAt[a] - freedAt[b])[0] : 0;
+  const f = { slot, e };
+  fingers.set(e.pointerId, f);
   pad.setPointerCapture(e.pointerId);
   await start();
   wanted = null;
   if (playing) setSong(null);
-  if (finger !== null) send(last);
+  if (fingers.get(e.pointerId) === f) send(f);
 });
-pad.addEventListener('pointermove', e => { if (e.pointerId === finger) { last = e; send(e); } });
-function release(e) {
-  if (e && e.pointerId !== finger) return;
-  finger = null;
-  node?.port.postMessage({ input: { f0: state.f0 || 440, vol: 0 } });
+pad.addEventListener('pointermove', e => { const f = fingers.get(e.pointerId); if (f) { f.e = e; send(f); } });
+function release(id) {
+  const f = fingers.get(id);
+  if (!f) return;
+  fingers.delete(id); freedAt[f.slot] = performance.now();
+  node?.port.postMessage({ input: { slot: f.slot, f0: f.f0 || 440, vol: 0 } });
 }
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, release);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { release(); wanted = null; if (playing) setSong(null); } });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, e => release(e.pointerId));
+document.addEventListener('visibilitychange', () => { if (document.hidden) { [...fingers.keys()].forEach(release); wanted = null; if (playing) setSong(null); } });
 pad.addEventListener('contextmenu', e => e.preventDefault());
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -286,16 +295,19 @@ function draw() {
     g.fillRect(x, 0, 1, h);
     if (m % 12 === 0) { g.fillStyle = '#7d8595'; g.fillText('C' + (m / 12 - 1), Math.min(x + 4, w - 20), h - 8); }
   }
-  if (state.amp > 1e-3) {
-    const x = Math.min(1, Math.max(0, Math.log(state.f0 / LO) / span)) * w, y = (1 - Math.sqrt(Math.min(1, state.amp))) * h;
+  let line = 0;
+  state.voices.forEach(([f0, amp], i) => {
+    if (amp <= 1e-3) return;
+    const c = COLORS[i];
+    const x = Math.min(1, Math.max(0, Math.log(f0 / LO) / span)) * w, y = (1 - Math.sqrt(Math.min(1, amp))) * h;
     const glow = g.createRadialGradient(x, y, 0, x, y, 60);
-    glow.addColorStop(0, '#ffb054aa'); glow.addColorStop(1, '#ffb05400');
+    glow.addColorStop(0, c + 'aa'); glow.addColorStop(1, c + '00');
     g.fillStyle = glow; g.fillRect(x - 60, y - 60, 120, 120);
-    g.fillStyle = '#ffb054'; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
-    const midi = 69 + 12 * Math.log2(state.f0 / 440), n = Math.round(midi);
+    g.fillStyle = c; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
+    const n = Math.round(69 + 12 * Math.log2(f0 / 440));
     g.font = '14px system-ui';
-    g.fillText(`${state.f0.toFixed(1)} Hz  ${NAMES[(n % 12 + 12) % 12]}${Math.floor(n / 12) - 1}`, 12, 24);
-  }
+    g.fillText(`${f0.toFixed(1)} Hz  ${NAMES[(n % 12 + 12) % 12]}${Math.floor(n / 12) - 1}`, 12, 24 + 19 * line++);
+  });
   requestAnimationFrame(draw);
 }
 </script>

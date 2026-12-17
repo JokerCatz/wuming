@@ -109,6 +109,29 @@ class Backing {
   }
 }
 
+// An extra finger on the pad. Same template as the main voice; summed in before the shared filters and echo.
+class Finger {
+  constructor() {
+    this.st = { phase: 0 };
+    this.f0 = this.inF0 = 440; this.amp = this.inVol = this.amp1 = this.f1 = 0;
+    this.g0 = new Float64Array(11); this.g1 = new Float64Array(11);
+  }
+  begin(p, n, sr, oct) {
+    const target = this.inVol * this.inVol;
+    if (this.amp < 1e-3 && target > 0) this.f0 = this.inF0;
+    this.f1 = this.f0 * Math.pow(this.inF0 / this.f0, 1 - Math.exp(-n / (.025 * sr)));
+    this.amp1 = this.amp + (target - this.amp) * (1 - Math.exp(-n / (.045 * sr)));
+    if (this.amp1 < 1e-6) this.amp1 = 0;
+    if (!this.amp && !this.amp1) return false;
+    harmonicGains(p, this.f0 * oct, this.amp, sr, this.g0); harmonicGains(p, this.f1 * oct, this.amp1, sr, this.g1);
+    return true;
+  }
+  tick(t, sr, oct) {
+    return oscTick(this.st, (this.f0 + (this.f1 - this.f0) * t) * oct, this.amp + (this.amp1 - this.amp) * t, sr, this.g0, this.g1, t);
+  }
+  end() { this.f0 = this.f1; this.amp = this.amp1; }
+}
+
 if (typeof registerProcessor === 'function') {
   class Wuming extends AudioWorkletProcessor {
     constructor() {
@@ -118,6 +141,7 @@ if (typeof registerProcessor === 'function') {
       this.perf = null; this.pos = 0; this.blocks = 0;
       this.g0 = new Float64Array(11); this.g1 = new Float64Array(11);
       this.pending = null; this.duck = 1; this.backing = [];
+      this.fingers = Array.from({ length: 4 }, () => new Finger()); this.comp = 1;
       this.noise = new Biquad(); this.lp = new Biquad();
       this.form = Array.from({ length: 8 }, () => new Biquad());
       this.echo = [new Float32Array(2 * sampleRate), new Float32Array(2 * sampleRate)];
@@ -126,9 +150,14 @@ if (typeof registerProcessor === 'function') {
       this.port.onmessage = ({ data: m }) => {
         // a template change can flip filters on/off: do it at the bottom of a short fade
         if (m.params) { if (m.swap && this.amp > 1e-3) this.pending = m.params; else if (this.pending) this.pending = m.params; else this.apply(m.params); }
-        if (m.input) { this.inF0 = m.input.f0; this.inVol = m.input.vol; }
+        if (m.input) {
+          const f = m.input.slot ? this.fingers[m.input.slot - 1] : null;
+          if (f) { f.inF0 = m.input.f0; f.inVol = m.input.vol; }
+          else { this.inF0 = m.input.f0; this.inVol = m.input.vol; }
+        }
         if ('perf' in m) {
           this.perf = m.perf; this.inVol = 0;
+          for (const f of this.fingers) f.inVol = 0;
           if (!m.keep) { this.pos = 0; this.backing = (m.backing || []).map(b => new Backing(b, sampleRate)); }
         }
       };
@@ -162,10 +191,17 @@ if (typeof registerProcessor === 'function') {
       const delay = Math.floor(p.echo_time * sampleRate), tone = 1 - Math.exp(-2 * Math.PI * p.echo_tone / sampleRate);
       const [eL, eR] = this.echo, lpS = this.echoLp;
       const g0 = harmonicGains(p, this.f0 * oct, this.amp, sampleRate, this.g0), g1 = harmonicGains(p, f0 * oct, amp, sampleRate, this.g1);
+      const extra = this.fingers.filter(f => f.begin(p, n, sampleRate, oct));
+      // several voices at once get turned down so chords don't slam into the limiter
+      let load = Math.min(1, amp * 4), extraAmp = 0;
+      for (const f of extra) { load += Math.min(1, f.amp1 * 4); extraAmp += f.amp1; }
+      const comp0 = this.comp, comp1 = comp0 + (1 / Math.sqrt(Math.max(1, load)) - comp0) * .05;
       for (let s = 0; s < n; s++) {
         const t = (s + 1) / n, a = this.amp + (amp - this.amp) * t;
         let y = oscTick(this.st, (this.f0 + (f0 - this.f0) * t) * oct, a, sampleRate, g0, g1, t);
-        if (p.noise_on > .5) y += this.noise.tick(Math.random() * 2 - 1) * p.noise_level * a;
+        for (const f of extra) y += f.tick(t, sampleRate, oct);
+        y *= comp0 + (comp1 - comp0) * t;
+        if (p.noise_on > .5) y += this.noise.tick(Math.random() * 2 - 1) * p.noise_level * (a + extraAmp);
         if (p.form_on > .5) {
           let fs = 0;
           for (let i = 0; i < 8; i++) fs += this.amt[i] * this.form[i].tick(y);
@@ -188,8 +224,15 @@ if (typeof registerProcessor === 'function') {
         for (const b of this.backing) b.add(L, R, this.pos, level);
         if (!this.perf && this.backing.every(b => b.amp === 0)) this.backing = [];
       }
-      this.f0 = f0; this.amp = amp; this.duck = duck1;
-      if (++this.blocks % 8 === 0) this.port.postMessage({ f0, amp });
+      this.f0 = f0; this.amp = amp; this.duck = duck1; this.comp = comp1;
+      for (const f of extra) f.end();
+      if (++this.blocks % 8 === 0) {
+        // voices: [sounding Hz, level] per colour slot (fingers, or the parts of a song)
+        const voices = [[f0 * oct, amp], ...(this.backing.length
+          ? this.backing.map(b => [b.f0 * Math.pow(2, Math.round(b.p.octave)), b.amp])
+          : this.fingers.map(f => [f.f0 * oct, f.amp]))];
+        this.port.postMessage({ f0, amp, voices });
+      }
       return true;
     }
   }

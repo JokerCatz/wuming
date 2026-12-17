@@ -34,7 +34,13 @@ Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bi
 ## 編曲與演法
 `.song` 除了音符還可以寫：`style expressive`（樂句強弱、長音才長出來的 vibrato、依音程調整滑音）、
 `dyn 0.7`（下一個音的力度，標記之間線性漸變）、`part 04_cello_ish 0.42`（開一個伴奏聲部，指定 template 與音量）。
-範例是 `songs/05`–`07` 的 Shchedryk：同一條旋律的三種做法。旋律為 Leontovych 原作（公版），演法與編曲是本專案自己寫的。
+範例：
+
+- `07_shchedryk_arr`：旋律為 Leontovych 原作（公版），演法與編曲是本專案自己寫的。
+- `08_ave_verum`：Mozart K.618，四部取自 Klaus Rettinghaus 為 [Mutopia Project](https://www.mutopiaproject.org) 排版的譜（Reinecke 改編），
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；本專案轉成 `.song` 並加上約略的力度。這個檔案不在 MIT 範圍內，依 CC BY 4.0 使用。
+
+網頁版的觸控區支援多指，最多五個聲部。
 
 ## 三種檔案
 - `songs/*.song`：只有音符（`G4 1.5` = 音名 拍數，`R` 休止）。vibrato 和滑音由當下的 template 決定。

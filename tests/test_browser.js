@@ -46,11 +46,34 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   await touch('touchEnd');
   await sleep(2500);
   check(await peak() < 0.003, 'lifting the finger fades to silence');
-  for (const s of ['01_carol', '02_swan', '03_vocalise', '05_shchedryk', '06_shchedryk_expr', '07_shchedryk_arr', '04_going_home']) {
+  const multi = (type, pts) => cmd('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([id, x]) => ({ id, x, y: 180 })) });
+  const sounding = () => js('state.voices.filter(v => v[1] > 0.01).map(v => Math.round(v[0])).sort((a, b) => a - b)');
+  await multi('touchStart', [[1, 90]]);
+  await multi('touchStart', [[1, 90], [2, 200]]);
+  await multi('touchStart', [[1, 90], [2, 200], [3, 310]]);
+  await sleep(1500);
+  let v = await sounding();
+  check(v.length === 3 && v[0] < v[1] && v[1] < v[2], `three fingers = three voices (${v.join(', ')} Hz)`);
+  if (shot) {
+    const r = await cmd('Page.captureScreenshot'); fs.writeFileSync(shot.replace('.png', '-touch.png'), Buffer.from(r.result.data, 'base64'));
+  }
+  await multi('touchMove', [[1, 90], [2, 250], [3, 310]]);
+  await sleep(900);
+  const moved = await sounding();
+  check(moved.length === 3 && moved[0] === v[0] && moved[1] > v[1] + 30 && moved[2] === v[2], `moving one finger bends only its own voice (${moved.join(', ')} Hz)`);
+  await cmd('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(2500);
+  check((await sounding()).length === 0 && await js('fingers.size') === 0 && await peak() < 0.003, 'lifting all fingers silences every voice');
+  for (const s of ['08_ave_verum', '02_swan', '03_vocalise', '07_shchedryk_arr', '04_going_home']) {
     await tap(`#songs button[data-name="${s}"]`);
     for (let i = 0; i < 40 && await js('playing') !== s; i++) await sleep(200);
     await sleep(900);
     check(await js('playing') === s && await peak() > 0.02, `song ${s} plays`);
+    if (s === '08_ave_verum') {
+      await sleep(1500);
+      check((await sounding()).length === 4, 'Ave verum shows four voices');
+      if (shot) { const r = await cmd('Page.captureScreenshot'); fs.writeFileSync(shot.replace('.png', '-ave.png'), Buffer.from(r.result.data, 'base64')); }
+    }
   }
   if (shot) {
     await js('scrollTo(0,0)'); await sleep(400);
