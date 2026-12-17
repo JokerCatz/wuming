@@ -1,0 +1,11 @@
+# 和聲墊：暗、軟、慢，給編曲墊底用
+wave = 1
+tilt_db = -6
+lp_on = 1
+lp_hz = 1800
+rev_time = 1.2
+rev_wet = 0.42
+vib_rate = 4.5
+vib_depth = 10
+glide_ms = 90
+master = 0.35

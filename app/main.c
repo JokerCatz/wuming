@@ -19,6 +19,7 @@ static const SDL_Rect pad = {20, 50, 860, 470}, spec = {20, 535, 860, 165};
 /* ---- state shared with the audio callback (guarded by SDL_LockAudioDevice) ---- */
 static struct {
     th_engine *eng;
+    th_engine *back[TH_MAX_PARTS - 1]; th_perf back_perf[TH_MAX_PARTS - 1]; float back_gain[TH_MAX_PARTS - 1]; int n_back;
     double in_f0, in_vol;          /* live input targets */
     double f0, amp;                /* what is sounding */
     th_perf perf; int playing; double pos; /* pos in samples */
@@ -53,6 +54,22 @@ static void audio_cb(void *ud, Uint8 *stream, int len) {
         }
         float *o = out + 2 * done;
         th_process(au.eng, f0, amp, o, n);
+        for (int b = 0; b < au.n_back; b++) { /* accompaniment parts of a .song */
+            float tmp[2 * CHUNK];
+            const th_perf *q = &au.back_perf[b];
+            double bf = 440, ba = 0;
+            if (au.playing) {
+                double x = au.pos * TH_PERF_HZ / TH_SR;
+                int i = (int)x < q->n ? (int)x : q->n - 1, j = i + 1 < q->n ? i + 1 : i;
+                bf = q->f0[i] + (x - i) * (q->f0[j] - q->f0[i]);
+                ba = q->amp[i] + (x - i) * (q->amp[j] - q->amp[i]);
+            }
+            th_process(au.back[b], bf, ba, tmp, n);
+            for (int k = 0; k < 2 * n; k++) {
+                float v = o[k] + au.back_gain[b] * tmp[k];
+                o[k] = v > 1 ? 1 : v < -1 ? -1 : v;
+            }
+        }
         au.f0 = f0; au.amp = amp;
         if (au.playing && au.use_orig && au.orig) {
             int p = (int)au.pos - n;
@@ -98,7 +115,7 @@ static th_song song;               /* loaded score, if the current performance i
 static float song_expr[3];
 static void render_song(void) {
     th_perf p, old;
-    if (!song.n || th_song_render(&song, &cur, &p)) return;
+    if (!song.n || th_song_render(&song, 0, &cur, &p)) return;
     song_expr[0] = cur.vib_rate; song_expr[1] = cur.vib_depth; song_expr[2] = cur.glide_ms;
     SDL_LockAudioDevice(dev);
     old = au.perf; au.perf = p; /* same length, so the play position stays valid */
@@ -156,8 +173,29 @@ static void load_perf(const char *path) {
     th_song s = {0};
     const char *dot = strrchr(path, '.');
     int is_song = dot && !strcmp(dot, ".song");
-    if (is_song ? th_song_load(path, &s) || th_song_render(&s, &cur, &p) : th_perf_load(path, &p)) {
+    if (is_song ? th_song_load(path, &s) || th_song_render(&s, 0, &cur, &p) : th_perf_load(path, &p)) {
         th_song_free(&s); snprintf(status, sizeof status, "讀不了演奏檔：%s", path); return; }
+    th_perf back[TH_MAX_PARTS - 1]; int n_back = 0;
+    for (int k = 1; is_song && k < s.nparts; k++) {
+        char pp[128]; th_params bp;
+        snprintf(pp, sizeof pp, "presets/%s.preset", s.preset[k]);
+        if (th_preset_load(pp, &bp) || th_song_render(&s, k, &bp, &back[n_back])) continue;
+        SDL_LockAudioDevice(dev);
+        au.n_back = 0;
+        th_apply(au.back[n_back], &bp);
+        au.back_gain[n_back] = s.gain[k];
+        SDL_UnlockAudioDevice(dev);
+        n_back++;
+    }
+    th_perf old_back[TH_MAX_PARTS - 1];
+    SDL_LockAudioDevice(dev);
+    memcpy(old_back, au.back_perf, sizeof old_back);
+    memset(au.back_perf, 0, sizeof au.back_perf);
+    memcpy(au.back_perf, back, n_back * sizeof *back);
+    au.n_back = n_back;
+    au.playing = 0;
+    SDL_UnlockAudioDevice(dev);
+    for (int b = 0; b < TH_MAX_PARTS - 1; b++) th_perf_free(&old_back[b]);
     th_song_free(&song);
     song = s;
     song_expr[0] = cur.vib_rate; song_expr[1] = cur.vib_depth; song_expr[2] = cur.glide_ms;
@@ -695,6 +733,11 @@ static int selftest(const char *shot) {
     for (int i = 0; i < 2000; i++) sum_after += au.perf.f0[i];
     expect(au.perf.n == len_before && fabs(sum_after - sum_before) > 1 && au.pos >= pos_before,
            "switching instrument re-phrases the song without restarting it");
+    load_perf("songs/07_shchedryk_arr.song");
+    frames_for(500);
+    expect(au.n_back == 3 && au.playing, "an arrangement loads its three accompaniment parts");
+    load_perf("songs/04_going_home.song");
+    expect(au.n_back == 0, "a solo song drops the accompaniment");
     press(B_REC);
     mouse(SDL_MOUSEBUTTONDOWN, pad.x + 300, pad.y + 150);
     frames_for(1200);
@@ -748,6 +791,7 @@ int main(int argc, char **argv) {
 
     au.eng = th_new();
     if (!au.eng) return 1;
+    for (int b = 0; b < TH_MAX_PARTS - 1; b++) if (!(au.back[b] = th_new())) return 1;
     au.in_f0 = au.f0 = 440;
     SDL_AudioSpec want = {.freq = TH_SR, .format = AUDIO_F32SYS, .channels = 2, .samples = 256, .callback = audio_cb};
     dev = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);

@@ -75,6 +75,40 @@ class Biquad {
   }
 }
 
+// One accompaniment part of a .song: its own template, played from a rendered curve.
+class Backing {
+  constructor({ perf, params: p, gain }, sr) {
+    this.perf = perf; this.p = p; this.gain = gain; this.sr = sr;
+    this.st = { phase: 0 }; this.f0 = perf.f0[0]; this.amp = 0;
+    this.g0 = new Float64Array(11); this.g1 = new Float64Array(11);
+    this.noise = new Biquad(); this.noise.set(false, p.noise_freq, 1.2, sr);
+    this.lp = new Biquad(); this.lp.set(true, p.lp_hz, p.lp_q, sr);
+    this.form = Array.from({ length: 8 }, (_, i) => { const b = new Biquad(); b.set(false, p[`f${i + 1}_hz`], p.form_q, sr); return b; });
+    this.amt = this.form.map((_, i) => p[`f${i + 1}_amt`]);
+  }
+  add(L, R, pos, level) {
+    const n = L.length, p = this.p, sr = this.sr, q = this.perf, last = q.f0.length - 1;
+    const x = pos * 100 / sr, i = Math.min(Math.floor(x), last), j = Math.min(i + 1, last), u = x - i;
+    const f1 = q.f0[i] + u * (q.f0[j] - q.f0[i]), a1 = (q.amp[i] + u * (q.amp[j] - q.amp[i])) * (level > 0 ? 1 : 0);
+    const oct = Math.pow(2, Math.round(p.octave)), k = this.gain * p.master * level;
+    const g0 = harmonicGains(p, this.f0 * oct, this.amp, sr, this.g0), g1 = harmonicGains(p, f1 * oct, a1, sr, this.g1);
+    for (let s = 0; s < n; s++) {
+      const t = (s + 1) / n, a = this.amp + (a1 - this.amp) * t;
+      let y = oscTick(this.st, (this.f0 + (f1 - this.f0) * t) * oct, a, sr, g0, g1, t);
+      if (p.noise_on > .5) y += this.noise.tick(Math.random() * 2 - 1) * p.noise_level * a;
+      if (p.form_on > .5) {
+        let fs = 0;
+        for (let m = 0; m < 8; m++) fs += this.amt[m] * this.form[m].tick(y);
+        y = .35 * y + fs;
+      }
+      if (p.lp_on > .5) y = this.lp.tick(y);
+      L[s] += y * k;
+      if (R) R[s] += y * k;
+    }
+    this.f0 = f1; this.amp = a1;
+  }
+}
+
 if (typeof registerProcessor === 'function') {
   class Wuming extends AudioWorkletProcessor {
     constructor() {
@@ -83,7 +117,7 @@ if (typeof registerProcessor === 'function') {
       this.f0 = this.inF0 = 440; this.amp = this.inVol = 0;
       this.perf = null; this.pos = 0; this.blocks = 0;
       this.g0 = new Float64Array(11); this.g1 = new Float64Array(11);
-      this.pending = null; this.duck = 1;
+      this.pending = null; this.duck = 1; this.backing = [];
       this.noise = new Biquad(); this.lp = new Biquad();
       this.form = Array.from({ length: 8 }, () => new Biquad());
       this.echo = [new Float32Array(2 * sampleRate), new Float32Array(2 * sampleRate)];
@@ -93,7 +127,10 @@ if (typeof registerProcessor === 'function') {
         // a template change can flip filters on/off: do it at the bottom of a short fade
         if (m.params) { if (m.swap && this.amp > 1e-3) this.pending = m.params; else if (this.pending) this.pending = m.params; else this.apply(m.params); }
         if (m.input) { this.inF0 = m.input.f0; this.inVol = m.input.vol; }
-        if ('perf' in m) { this.perf = m.perf; if (!m.keep) this.pos = 0; this.inVol = 0; }
+        if ('perf' in m) {
+          this.perf = m.perf; this.inVol = 0;
+          if (!m.keep) { this.pos = 0; this.backing = (m.backing || []).map(b => new Backing(b, sampleRate)); }
+        }
       };
     }
     apply(p) {
@@ -144,6 +181,12 @@ if (typeof registerProcessor === 'function') {
         const d = duck0 + (duck1 - duck0) * t;
         L[s] = (y + p.echo_mix * lpS[0]) * d;
         if (R) R[s] = (y + p.echo_mix * lpS[1]) * d;
+      }
+      if (this.backing.length) {
+        // the node's output is scaled by the melody's master later on, so divide it back out
+        const level = this.perf ? duck1 / Math.max(p.master, .01) : 0;
+        for (const b of this.backing) b.add(L, R, this.pos, level);
+        if (!this.perf && this.backing.every(b => b.amp === 0)) this.backing = [];
       }
       this.f0 = f0; this.amp = amp; this.duck = duck1;
       if (++this.blocks % 8 === 0) this.port.postMessage({ f0, amp });

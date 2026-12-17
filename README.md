@@ -31,6 +31,11 @@ Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bi
 參數分兩組。音色那組是 D-Lev 那一類架構（含「呼吸」，對應 D-Lev 的 `vmod`）；
 「wuming 效果器」是我們自己加的置中殘響與長尾巴，可整組開關。`01` 預設全開，`10` 是沒有這些的原版。
 
+## 編曲與演法
+`.song` 除了音符還可以寫：`style expressive`（樂句強弱、長音才長出來的 vibrato、依音程調整滑音）、
+`dyn 0.7`（下一個音的力度，標記之間線性漸變）、`part 04_cello_ish 0.42`（開一個伴奏聲部，指定 template 與音量）。
+範例是 `songs/05`–`07` 的 Shchedryk：同一條旋律的三種做法。旋律為 Leontovych 原作（公版），演法與編曲是本專案自己寫的。
+
 ## 三種檔案
 - `songs/*.song`：只有音符（`G4 1.5` = 音名 拍數，`R` 休止）。vibrato 和滑音由當下的 template 決定。
 - `presets/*.preset`：template = 樂器：音色 + 效果 + 演法。純文字 `key = value`，沒寫的 key 用預設值。

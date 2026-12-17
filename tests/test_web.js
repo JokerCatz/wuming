@@ -34,9 +34,17 @@ for (let b0 = 0; b0 < d.length / 3; b0 += 128) {
 check(worstBlock < 2e-3, `block-rate gains: max |JS - python| = ${worstBlock}`);
 vm.runInContext(fs.readFileSync('web/song.js', 'utf8') + '\n;globalThis.api2 = { parseSong, renderSong };', ctx);
 const { parseSong, renderSong } = ctx.api2;
-const js = renderSong(parseSong(fs.readFileSync('songs/04_going_home.song', 'utf8')), DEFAULTS);
+const js = renderSong(parseSong(fs.readFileSync('songs/04_going_home.song', 'utf8')), 0, DEFAULTS);
 const cp = fs.readFileSync('build/song_c.perf', 'utf8').trim().split('\n').slice(1).map(l => l.split(' ').map(Number));
 let df = 0, da = 0;
 cp.forEach(([f, a], i) => { df = Math.max(df, Math.abs(f - js.f0[i])); da = Math.max(da, Math.abs(a - js.amp[i])); });
 check(js.f0.length === cp.length && df < .01 && da < .001, `song curve matches C: ${cp.length} frames, max df ${df.toFixed(4)} Hz`);
+const arr = parseSong(fs.readFileSync('songs/07_shchedryk_arr.song', 'utf8'));
+const ab = fs.readFileSync('build/arr_c.f64'), ac = new Float64Array(ab.buffer, ab.byteOffset, ab.length / 8);
+let pf = 0, pa = 0, at = 0;
+for (let k = 0; k < arr.parts.length; k++) {
+  const r = renderSong(arr, k, DEFAULTS);
+  for (let i = 0; i < r.f0.length; i++, at += 2) { pf = Math.max(pf, Math.abs(r.f0[i] - ac[at])); pa = Math.max(pa, Math.abs(r.amp[i] - ac[at + 1])); }
+}
+check(at === ac.length && pf < .01 && pa < .001, `expressive 4-part song matches C: max df ${pf.toFixed(5)} Hz, max da ${pa.toFixed(6)}`);
 process.exit(fails ? 1 : 0);

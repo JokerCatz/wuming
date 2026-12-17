@@ -51,6 +51,7 @@ const PRESETS = [
 ];
 const SONGS = [
   ['01_carol', 'Carol of the Bells'], ['02_swan', '天鵝'], ['03_vocalise', 'Vocalise'], ['04_going_home', '念故鄉'],
+  ['05_shchedryk', 'Shchedryk · 旋律'], ['06_shchedryk_expr', 'Shchedryk · 演法'], ['07_shchedryk_arr', 'Shchedryk · 編曲'],
 ];
 const SLIDERS = [
   ['odd_db', '奇次諧波', -40, 18, 1, 'dB'], ['even_db', '偶次諧波', -40, 40, 1, 'dB'],
@@ -66,9 +67,7 @@ let p, ctx, node, dry, wet, tailWet, revs = {}, irTimer = 0, master, analyser, s
 let playing = null, song = null, state = { f0: 440, amp: 0 };
 const $ = s => document.querySelector(s);
 
-let presetWanted = null;
-async function loadPreset(name) {
-  presetWanted = name;
+async function fetchPreset(name) {
   const res = await fetch(`../presets/${name}.preset`);
   if (!res.ok) throw new Error(`讀不到 template ${name} (${res.status})`);
   const next = { ...DEFAULTS };
@@ -76,6 +75,13 @@ async function loadPreset(name) {
     const m = line.match(/^\s*([a-z0-9_]+)\s*=\s*(-?[\d.]+)/);
     if (m && m[1] in next) next[m[1]] = +m[2];
   }
+  return next;
+}
+
+let presetWanted = null;
+async function loadPreset(name) {
+  presetWanted = name;
+  const next = await fetchPreset(name);
   if (presetWanted !== name) return; // a later tap won
   p = next;
   document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
@@ -184,7 +190,9 @@ function sendSong(restart) {
   const key = [p.vib_rate, p.vib_depth, p.glide_ms].join();
   if (!restart && key === exprKey) return;
   exprKey = key;
-  node.port.postMessage({ perf: renderSong(song, p), keep: !restart });
+  const backing = restart ? song.parts.slice(1).map((part, i) => ({
+    perf: renderSong(song, i + 1, song.presets[i]), params: song.presets[i], gain: part.gain })) : [];
+  node.port.postMessage({ perf: renderSong(song, 0, p), keep: !restart, backing });
 }
 function setSong(name) {
   playing = name;
@@ -203,6 +211,7 @@ for (const [name, label] of SONGS) {
       const res = await fetch(`../songs/${name}.song`);
       if (!res.ok) throw new Error(`讀不到 ${label} (${res.status})`);
       const next = parseSong(await res.text());
+      next.presets = await Promise.all(next.parts.slice(1).map(part => fetchPreset(part.preset)));
       await ready;
       if (wanted !== name) return; // a later tap won
       song = next; setSong(name);

@@ -103,11 +103,27 @@ static void songs(void) {
     CHECK(!th_song_load("songs/04_going_home.song", &s) && s.n > 40 && s.tempo == 66 && s.midi[0] == 64, "song parses");
     th_params p; th_defaults(&p);
     th_perf a = {0}, b = {0};
-    CHECK(!th_song_render(&s, &p, &a) && a.n > 1000 && a.amp[a.n - 1] == 0, "song renders and ends silent");
+    CHECK(!th_song_render(&s, 0, &p, &a) && a.n > 1000 && a.amp[a.n - 1] == 0, "song renders and ends silent");
     th_perf_save("build/song_c.perf", &a);
     p.vib_depth = 80; p.glide_ms = 250;
-    CHECK(!th_song_render(&s, &p, &b) && b.n == a.n && memcmp(a.f0, b.f0, a.n * sizeof(float)), "expression changes the curve, not the length");
+    CHECK(!th_song_render(&s, 0, &p, &b) && b.n == a.n && memcmp(a.f0, b.f0, a.n * sizeof(float)), "expression changes the curve, not the length");
     th_perf_free(&a); th_perf_free(&b); th_song_free(&s);
+    CHECK(!th_song_load("songs/07_shchedryk_arr.song", &s) && s.nparts == 4 && s.expressive
+          && !strcmp(s.preset[1], "04_cello_ish"), "arrangement parses into 4 parts");
+    FILE *dump = fopen("build/arr_c.f64", "wb");
+    int same_len = 1, len0 = 0;
+    th_defaults(&p);
+    for (int k = 0; k < s.nparts && dump; k++) {
+        th_perf q = {0};
+        if (th_song_render(&s, k, &p, &q)) { same_len = 0; break; }
+        if (!k) len0 = q.n;
+        same_len &= q.n == len0;
+        for (int i = 0; i < q.n; i++) { double row[2] = {q.f0[i], q.amp[i]}; fwrite(row, 8, 2, dump); }
+        th_perf_free(&q);
+    }
+    if (dump) fclose(dump);
+    CHECK(same_len && len0 > 5000, "all parts render to the same length");
+    th_song_free(&s);
     FILE *f = fopen("build/bad.song", "w"); fputs("tempo 90\nH9 banana\n", f); fclose(f);
     CHECK(th_song_load("build/bad.song", &s) && s.n == 0, "garbage song rejected");
 }

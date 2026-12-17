@@ -46,8 +46,9 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   await touch('touchEnd');
   await sleep(2500);
   check(await peak() < 0.003, 'lifting the finger fades to silence');
-  for (const s of ['01_carol', '02_swan', '03_vocalise', '04_going_home']) {
+  for (const s of ['01_carol', '02_swan', '03_vocalise', '05_shchedryk', '06_shchedryk_expr', '07_shchedryk_arr', '04_going_home']) {
     await tap(`#songs button[data-name="${s}"]`);
+    for (let i = 0; i < 40 && await js('playing') !== s; i++) await sleep(200);
     await sleep(900);
     check(await js('playing') === s && await peak() > 0.02, `song ${s} plays`);
   }
