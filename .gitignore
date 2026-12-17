@@ -8,3 +8,4 @@ docs/research/*
 perf/*
 !perf/.gitkeep
 presets/user_*.preset
+songs/local_*.song

@@ -109,6 +109,16 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   check(await js(`playing === '10_u_ia_hue'`), 'a link with the Chinese title works too');
   await open('c', '#no-such-song');
   check(await js(`playing === null && document.querySelector('#gate').hidden`), 'an unknown #link does nothing');
+  const link = (...a) => '#' + require('child_process').execFileSync('node', [path.join(__dirname, 'link.js'.replace('link.js', '../tools/link.js')), ...a], { encoding: 'utf8' }).trim().split('#')[1];
+  await open('s', link(path.join(__dirname, '../songs/10_u_ia_hue.song')));
+  check(await js(`playing?.startsWith('s=1.') && song.parts.length === 4 && song.title === '雨夜花'`) && await peak() > 0.02, 'a #s= link carries a four-part song and plays it');
+  const perfFile = path.join(dir, 'glide.perf');
+  fs.writeFileSync(perfFile, Array.from({ length: 800 }, (_, i) => `${(220 * 2 ** (i / 800)).toFixed(3)} 0.6`).join('\n'));
+  await open('c', link(perfFile, '--seconds', '8'));
+  check(await js(`playing?.startsWith('c=1.') && song.curve.f0.length === 900`) && await peak() > 0.02, 'a #c= link carries a performance curve and plays it');
+  check(await js(`Math.abs(1200 * Math.log2(song.curve.f0[400] / (220 * Math.SQRT2))) < 6`), 'the decoded curve is within a few cents of the source');
+  await open('e', '#c=1.this-is-not-valid');
+  check(await js(`playing === null && document.querySelector('#err').textContent.includes('打不開') && document.querySelectorAll('#songs button').length === 7`), 'a broken link shows an error and leaves the page working');
   await cmd('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.__locked = true;
     addEventListener('touchstart', () => window.__locked = false, true);

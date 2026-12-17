@@ -194,6 +194,7 @@ function start() {
 
 let exprKey = '';
 function sendSong(restart) {
+  if (song.curve) { if (restart) node.port.postMessage({ perf: song.curve, keep: false, backing: [] }); return; }
   const key = [p.vib_rate, p.vib_depth, p.glide_ms].join();
   if (!restart && key === exprKey) return;
   exprKey = key;
@@ -207,14 +208,20 @@ function setSong(name) {
   document.querySelectorAll('#songs button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
 }
 let wanted = null;
+const shared = new Map(); // fragment -> parsed song or curve that arrived in a link
+async function readSong(name, label) {
+  if (shared.has(name)) return shared.get(name);
+  const res = await fetch(`../songs/${name}.song`);
+  if (!res.ok) throw new Error(`讀不到 ${label} (${res.status})`);
+  return parseSong(await res.text());
+}
 async function playSong(name, label) {
   $('#gate').hidden = true;
   const ready = start();
   wanted = name;
   try {
-    const res = await fetch(`../songs/${name}.song`);
-    if (!res.ok) throw new Error(`讀不到 ${label} (${res.status})`);
-    const next = parseSong(await res.text());
+    const next = await readSong(name, label);
+    if (next.curve) { await ready; if (wanted === name) { song = next; setSong(name); } return; }
     next.presets = await Promise.all(next.parts.slice(1).map(part => fetchPreset(part.preset)));
     await ready;
     if (wanted !== name) return; // a later tap won
@@ -222,7 +229,7 @@ async function playSong(name, label) {
   } catch (e) { $('#err').textContent = e.message; }
 }
 function setLink(link) { history.replaceState(null, '', link ? '#' + link : location.pathname + location.search); }
-for (const [name, label, link] of SONGS) {
+function addSongButton([name, label, link]) {
   const b = document.createElement('button');
   b.textContent = '▶ ' + label; b.dataset.name = name;
   b.onclick = () => {
@@ -230,6 +237,22 @@ for (const [name, label, link] of SONGS) {
     setLink(link); playSong(name, label);
   };
   $('#songs').append(b);
+}
+SONGS.forEach(addSongButton);
+
+// #s= / #c= carry the whole song in the address (see link.js); it gets a button like the others
+async function sharedFromLink(frag) {
+  const bytes = await inflateLink(frag.slice(2));
+  let item, label;
+  if (frag[0] === 'c') { item = { curve: decodeCurve(bytes) }; label = '分享的演奏'; }
+  else {
+    item = parseSong(new TextDecoder().decode(bytes));
+    const beats = item.parts.map(pt => pt.notes.reduce((s, n) => s + n.beats, 0));
+    if (!(item.tempo >= 10 && item.tempo <= 600) || item.parts.length > 4 || item.parts.some(pt => !pt.notes.length)
+        || !(Math.max(...beats) * 60 / item.tempo <= 600)) throw new Error('連結裡的譜不完整或太長');
+    label = (item.title || '分享的旋律').slice(0, 60);
+  }
+  if (!shared.has(frag)) { shared.set(frag, item); SONGS.push([frag, label, frag]); addSongButton(SONGS[SONGS.length - 1]); }
 }
 
 // #link in the address plays that song: at once if the browser allows it, otherwise after one tap
@@ -239,6 +262,12 @@ function songFromLink() {
   return SONGS.find(([, label, link]) => want && (want === link || want === label));
 }
 async function openLink() {
+  $('#err').textContent = '';
+  const frag = location.hash.slice(1);
+  if (/^[sc]=/.test(frag) && !shared.has(frag)) {
+    try { await sharedFromLink(frag); }
+    catch (e) { $('#err').textContent = '打不開這條連結：' + (e.message || e.name); $('#gate').hidden = true; return; }
+  }
   const hit = songFromLink();
   $('#gate').hidden = !hit;
   if (!hit || playing === hit[0]) { $('#gate').hidden = true; return; }
@@ -343,6 +372,7 @@ function draw() {
 </script>
 <script src="worklet.js"></script>
 <script src="song.js"></script>
+<script src="link.js"></script>
 <script>
 loadPreset('01_eyck_dlev').catch(e => $('#err').textContent = e.message);
 p = { ...DEFAULTS }; syncSliders(); draw(); openLink();

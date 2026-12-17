@@ -45,6 +45,14 @@ Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bi
 網頁版的觸控區支援多指，最多五個聲部。網址加 `#` 可以直接開某首歌，例如
 [#bang-chhun-hong](https://jokercatz.github.io/wuming/#bang-chhun-hong)、[#u-ia-hue](https://jokercatz.github.io/wuming/#u-ia-hue)。
 
+## 把歌放在網址裡
+整首譜或一段演奏可以壓進網址的 `#` 後面，不用上傳、不用放進 repo（`#` 之後的內容瀏覽器不會送給伺服器）。
+
+```sh
+node tools/link.js songs/10_u_ia_hue.song                 # #s= 音符與休止符，約幾百字元
+node tools/link.js perf/某段.perf --start 0 --seconds 20   # #c= 演奏曲線，20 秒約 1200 字元
+```
+
 ## 三種檔案
 - `songs/*.song`：只有音符（`G4 1.5` = 音名 拍數，`R` 休止）。vibrato 和滑音由當下的 template 決定。
 - `presets/*.preset`：template = 樂器：音色 + 效果 + 演法。純文字 `key = value`，沒寫的 key 用預設值。
