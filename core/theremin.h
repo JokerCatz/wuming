@@ -44,7 +44,12 @@
     X(wave,        0,    1,    0) \
     X(vib_rate,    0,   10,  5.5f) \
     X(vib_depth,   0,  100,   28) \
-    X(glide_ms,    5,  400,   40)
+    X(glide_ms,    5,  400,   40) \
+    X(polish_on,   0,    1,    0) \
+    X(breath,      0,  1.5f,   0) \
+    X(center,      0,    1,    1) \
+    X(tail_wet,    0,  0.3f, 0.06f) \
+    X(tail_time, 0.5f,   4,  2.6f)
 
 typedef struct {
 #define X(f, lo, hi, d) float f;
@@ -52,7 +57,7 @@ typedef struct {
 #undef X
 } th_params;
 
-void  th_defaults(th_params *p);          /* = the eyck_dlev template */
+void  th_defaults(th_params *p);          /* the measured tone, polish off */
 void  th_clamp(th_params *p);
 /* One dry sample. phase is in cycles and is advanced by f0/TH_SR first. */
 double th_osc_sample(const th_params *p, double *phase, double f0, double amp);

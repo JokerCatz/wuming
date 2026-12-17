@@ -75,18 +75,20 @@ void th_reverb_set_ir(th_reverb *r, const float *l, const float *rr, int len) {
     }
 }
 
-void th_reverb_make_ir(th_reverb *r, float seconds) {
-    int pre = (int)(0.028f * TH_SR) - B; /* the block latency is part of the predelay */
+void th_reverb_make_ir(th_reverb *r, float seconds, float predelay, float lowpass_hz, float center) {
+    double theta = (90 - 67.2 * center) * 3.14159265358979 / 180; /* 90 deg = independent channels */
+    float shared = cos(theta), own = sin(theta);
+    int pre = (int)(predelay * TH_SR) - B; /* the block latency is part of the predelay */
     int len = (int)(seconds * TH_SR);
     float *ir[2];
     for (int c = 0; c < 2; c++) {
         ir[c] = calloc(pre + len, sizeof(float));
         if (!ir[c]) { if (c) free(ir[0]); return; }
-        uint32_t s = c ? 0x9e3779b9u : 0x7f4a7c15u;
+        uint32_t s = c ? 0x9e3779b9u : 0x7f4a7c15u, sm = 0x2545f491u;
         /* RBJ high-pass 200 Hz and low-pass 4500 Hz */
         double b[2][3], a[2][2], z[2][2] = {{0}};
         for (int f = 0; f < 2; f++) {
-            double w = 2 * 3.14159265358979 * (f ? 4500 : 200) / TH_SR;
+            double w = 2 * 3.14159265358979 * (f ? lowpass_hz : 200) / TH_SR;
             double cs = cos(w), al = sin(w) / 1.41421356, a0 = 1 + al;
             double e = f ? 1 - cs : 1 + cs;
             b[f][0] = e / 2 / a0; b[f][1] = (f ? e : -e) / a0; b[f][2] = b[f][0];
@@ -96,6 +98,9 @@ void th_reverb_make_ir(th_reverb *r, float seconds) {
         for (int i = 0; i < len; i++) {
             double g = -6;
             for (int k = 0; k < 12; k++) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; g += s / 4294967296.0; }
+            double m = -6;
+            for (int k = 0; k < 12; k++) { sm ^= sm << 13; sm ^= sm >> 17; sm ^= sm << 5; m += sm / 4294967296.0; }
+            if (center > 0) g = shared * m + own * g;
             double x = g * exp(-6.9 * i / len);
             for (int f = 0; f < 2; f++) {
                 double y = b[f][0] * x + z[f][0];

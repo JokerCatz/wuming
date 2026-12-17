@@ -27,6 +27,10 @@ Python 只有測試和抽取演奏會用到：`python3 -m venv .venv && .venv/bi
 | `A` `B` 或 `Tab` | 兩組設定快速對照 |
 | 右鍵點參數 | 回到 template 的值 |
 
+## 音色與效果器
+參數分兩組。音色那組是 D-Lev 那一類架構（含「呼吸」，對應 D-Lev 的 `vmod`）；
+「wuming 效果器」是我們自己加的置中殘響與長尾巴，可整組開關。`01` 預設全開，`10` 是沒有這些的原版。
+
 ## 三種檔案
 - `songs/*.song`：只有音符（`G4 1.5` = 音名 拍數，`R` 休止）。vibrato 和滑音由當下的 template 決定。
 - `presets/*.preset`：template = 樂器：音色 + 效果 + 演法。純文字 `key = value`，沒寫的 key 用預設值。

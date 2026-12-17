@@ -22,6 +22,19 @@ static void golden_dry(void) {
     CHECK(n == 96000 && worst < 1e-3, "golden_dry: %d samples, max |C - python| = %g", n, worst);
 }
 
+static void breath_dump(void) { /* reference for the web engine */
+    FILE *in = fopen("build/golden.f64", "rb"), *out = fopen("build/breath_c.f64", "wb");
+    th_params p; th_defaults(&p); p.breath = 1;
+    double row[3], ph = 0, diff = 0; int n = 0;
+    while (in && out && fread(row, 8, 3, in) == 3) {
+        double y = th_osc_sample(&p, &ph, row[0], row[1]);
+        fwrite(&y, 8, 1, out); diff += fabs(y - row[2]); n++;
+    }
+    if (in) fclose(in);
+    if (out) fclose(out);
+    CHECK(n == 96000 && diff / n > 1e-3, "breath changes the tone when on");
+}
+
 static void files(void) {
     th_params a, b; th_defaults(&a); a.rev_time = 1.25f; a.h5 = -7;
     CHECK(!th_preset_save("build/t.preset", &a) && !th_preset_load("build/t.preset", &b)
@@ -100,6 +113,6 @@ static void songs(void) {
 }
 
 int main(void) {
-    golden_dry(); files(); convolution(); engine(); songs();
+    golden_dry(); breath_dump(); files(); convolution(); engine(); songs();
     return fails != 0;
 }

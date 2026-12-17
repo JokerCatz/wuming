@@ -21,6 +21,11 @@
   label { display: grid; grid-template-columns: 6.5em 1fr 4.5em; align-items: center; gap: 10px; margin: 6px 0; }
   input[type=range] { width: 100%; height: 34px; accent-color: #5abeaa; }
   output { text-align: right; color: #969eaf; font-variant-numeric: tabular-nums; font-size: 13px; }
+  fieldset { margin: 16px 0 0; padding: 6px 12px 8px; border: 1px solid #3a414f; border-radius: 12px; }
+  legend { padding: 0 6px; font-size: 13px; }
+  legend button { padding: 6px 13px; }
+  fieldset.off label { opacity: .4; }
+  fieldset p { margin: 2px 0 4px; color: #969eaf; font-size: 12px; }
   .hint { color: #969eaf; font-size: 12px; margin-top: 14px; }
   #err { color: #ff8c7a; }
 </style>
@@ -32,11 +37,15 @@
 <h2>樂器</h2>
 <div class="row" id="presets"></div>
 <div id="sliders"></div>
+<fieldset id="polish"><legend><button id="polish_on"></button></legend>
+  <p>D-Lev 沒有、我們自己加的：置中讓主音扎實，長尾巴是很輕的長殘響。</p>
+  <div id="polish-sliders"></div>
+</fieldset>
 <div class="hint">按住上面的區域拖拉：左右 = 音高，上下 = 音量，放開收音。vibrato 要自己左右晃出來。<br>
 建議戴耳機；手機喇叭放不太出這個音色。沒聲音的話檢查靜音鍵和媒體音量。</div>
 <script>
 const PRESETS = [
-  ['01_eyck_dlev', '嗚鳴'], ['02_eyck_dry', '全乾'], ['03_eyck_echo', 'Echo'],
+  ['01_eyck_dlev', '嗚鳴'], ['10_eyck_plain', '嗚鳴 原版'], ['02_eyck_dry', '全乾'], ['03_eyck_echo', 'Echo'],
   ['04_cello_ish', '大提琴'], ['09_violin', '小提琴'], ['05_voice_ish', '人聲'],
   ['07_clarinet', '單簧管'], ['06_flute_ish', '笛'], ['08_musical_saw', '鋸琴'],
 ];
@@ -45,11 +54,15 @@ const SONGS = [
 ];
 const SLIDERS = [
   ['odd_db', '奇次諧波', -40, 18, 1, 'dB'], ['even_db', '偶次諧波', -40, 40, 1, 'dB'],
-  ['tilt_db', '亮度', -12, 6, .5, 'dB'], ['rev_time', '殘響長度', .1, 4, .05, 's'],
+  ['tilt_db', '亮度', -12, 6, .5, 'dB'], ['breath', '呼吸', 0, 1.5, .05, ''], ['rev_time', '殘響長度', .1, 4, .05, 's'],
   ['rev_wet', '殘響濕度', 0, 1, .01, ''], ['vib_depth', '歌 vibrato', 0, 100, 1, '¢'], ['glide_ms', '歌 滑音', 5, 400, 5, 'ms'], ['echo_on', 'Echo', 0, 1, 1, ''], ['master', '總音量', 0, 1, .01, ''],
 ];
+const POLISH = [
+  ['center', '置中', 0, 1, .05, ''],
+  ['tail_wet', '長尾巴', 0, .3, .01, ''], ['tail_time', '尾巴長度', .5, 4, .1, 's'],
+];
 const LO = 130.813, HI = 1046.502; // C3..C6: three octaves fit a phone screen
-let p, ctx, node, dry, wet, rev = null, irTimer = 0, master, analyser, starting;
+let p, ctx, node, dry, wet, tailWet, revs = {}, irTimer = 0, master, analyser, starting;
 let playing = null, song = null, state = { f0: 440, amp: 0 };
 const $ = s => document.querySelector(s);
 
@@ -69,19 +82,21 @@ async function loadPreset(name) {
   syncSliders(); apply(true);
 }
 
-function makeIR(seconds) {
-  const sr = ctx.sampleRate, pre = Math.round(.028 * sr), len = Math.round(seconds * sr);
+// center: 0 = fully decorrelated left/right, 1 = mostly shared between them (same as core/reverb.c)
+function makeIR(seconds, predelay, lowpass, center) {
+  const sr = ctx.sampleRate, pre = Math.round(predelay * sr), len = Math.round(seconds * sr);
   const buf = ctx.createBuffer(2, pre + len, sr);
+  const theta = (90 - 67.2 * center) * Math.PI / 180, shared = Math.cos(theta), own = Math.sin(theta);
+  const gauss = () => { let g = -6; for (let k = 0; k < 12; k++) g += Math.random(); return g; };
+  const mid = Float32Array.from({ length: len }, gauss);
   for (let c = 0; c < 2; c++) {
     const d = buf.getChannelData(c), hp = new Biquad(), lp = new Biquad();
-    lp.set(true, 4500, .7071, sr);
+    lp.set(true, lowpass, .7071, sr);
     const w = 2 * Math.PI * 200 / sr, cs = Math.cos(w), al = Math.sin(w) / 1.41421, a0 = 1 + al;
     Object.assign(hp, { b0: (1 + cs) / 2 / a0, b1: -(1 + cs) / a0, b2: (1 + cs) / 2 / a0, a1: -2 * cs / a0, a2: (1 - al) / a0 });
     let energy = 0;
     for (let i = 0; i < len; i++) {
-      let g = -6;
-      for (let k = 0; k < 12; k++) g += Math.random();
-      const x = lp.tick(hp.tick(g * Math.exp(-6.9 * i / len)));
+      const x = lp.tick(hp.tick((shared * mid[i] + own * gauss()) * Math.exp(-6.9 * i / len)));
       d[pre + i] = x; energy += x * x;
     }
     const norm = 1 / Math.sqrt(energy || 1);
@@ -91,14 +106,19 @@ function makeIR(seconds) {
 }
 
 // Replacing a live ConvolverNode's buffer drops its tail (audible click), so crossfade to a new node.
-function setReverb(seconds) {
-  if (rev?.seconds === seconds) return;
-  const conv = ctx.createConvolver(), gain = ctx.createGain(), old = rev, t = ctx.currentTime;
-  conv.normalize = false; conv.buffer = makeIR(seconds);
-  gain.gain.setValueAtTime(old ? 0 : 1, t);
-  gain.gain.linearRampToValueAtTime(1, t + .25);
-  node.connect(conv).connect(gain).connect(wet);
-  rev = { seconds, conv, gain };
+// slot: 'short' or 'tail'; args = null switches the slot off (no CPU spent on it).
+function setReverb(slot, dest, args) {
+  const old = revs[slot], key = String(args), t = ctx.currentTime;
+  if ((old?.key ?? 'null') === key) return;
+  delete revs[slot];
+  if (args) {
+    const conv = ctx.createConvolver(), gain = ctx.createGain();
+    conv.normalize = false; conv.buffer = makeIR(...args);
+    gain.gain.setValueAtTime(old ? 0 : 1, t);
+    gain.gain.linearRampToValueAtTime(1, t + .25);
+    node.connect(conv).connect(gain).connect(dest);
+    revs[slot] = { key, conv, gain };
+  }
   if (!old) return;
   old.gain.gain.cancelScheduledValues(t);
   old.gain.gain.setValueAtTime(old.gain.gain.value, t);
@@ -106,17 +126,30 @@ function setReverb(seconds) {
   setTimeout(() => { node.disconnect(old.conv); old.conv.disconnect(); old.gain.disconnect(); }, 600);
 }
 
+function setReverbs() {
+  const on = p.polish_on > .5, center = on ? p.center : 0, rev = p.rev_on > .5;
+  setReverb('short', wet, [p.rev_time, .028 - .006 * center, 4500, center]);
+  setReverb('tail', tailWet, rev && on && p.tail_wet > 0 ? [p.tail_time, .06, 3200, center] : null);
+}
+
 function apply(swap = false) {
   if (!node) return;
   if (playing) sendSong(false);
   node.port.postMessage({ params: p, swap });
-  const w = p.rev_on > .5 ? p.rev_wet : 0, t = ctx.currentTime;
-  dry.gain.setTargetAtTime(1 - w, t, .02);
+  const on = p.polish_on > .5, t = ctx.currentTime;
+  let w = 0, wt = 0;
+  if (p.rev_on > .5) {
+    w = p.rev_wet;
+    if (on) { w *= 1 - p.center * (1 - .16 / .38); wt = p.tail_wet; }
+    w = Math.min(w, 1 - wt);
+  }
+  dry.gain.setTargetAtTime(1 - w - wt, t, .02);
   wet.gain.setTargetAtTime(w, t, .02);
+  tailWet.gain.setTargetAtTime(wt, t, .02);
   master.gain.setTargetAtTime(p.master, t, .02);
   clearTimeout(irTimer);
-  if (!rev || swap) setReverb(p.rev_time);
-  else irTimer = setTimeout(() => setReverb(p.rev_time), 250); // wait for the slider to settle
+  if (!revs.short || swap) setReverbs();
+  else irTimer = setTimeout(setReverbs, 250); // wait for the slider to settle
 }
 
 // Must be called from a user gesture (mobile browsers keep audio locked until then).
@@ -130,7 +163,7 @@ function start() {
     await ctx.audioWorklet.addModule('worklet.js');
     node = new AudioWorkletNode(ctx, 'wuming', { numberOfInputs: 0, outputChannelCount: [2] });
     node.port.onmessage = e => state = e.data;
-    dry = ctx.createGain(); wet = ctx.createGain(); master = ctx.createGain();
+    dry = ctx.createGain(); wet = ctx.createGain(); tailWet = ctx.createGain(); master = ctx.createGain();
     analyser = ctx.createAnalyser();
     // same safety limiter as the C core: transparent below 0.8, soft knee above (curve spans +-4)
     const pre = ctx.createGain(), limit = ctx.createWaveShaper();
@@ -140,7 +173,7 @@ function start() {
       return m > .8 ? Math.sign(v) * (.8 + .2 * Math.tanh((m - .8) / .2)) : v;
     });
     node.connect(dry).connect(master);
-    wet.connect(master);
+    wet.connect(master); tailWet.connect(master);
     master.connect(pre).connect(limit).connect(analyser).connect(ctx.destination);
     apply();
   })().catch(e => { $('#err').textContent = '無法啟動音訊：' + e.message; throw e; });
@@ -184,14 +217,19 @@ for (const [name, label] of PRESETS) {
   b.onclick = () => { start(); loadPreset(name).catch(e => $('#err').textContent = e.message); };
   $('#presets').append(b);
 }
-for (const [key, label, min, max, step, unit] of SLIDERS) {
+for (const [key, label, min, max, step, unit, box] of [...SLIDERS, ...POLISH.map(s => [...s, '#polish-sliders'])]) {
   const l = document.createElement('label');
   l.innerHTML = `<span>${label}</span><input type="range" id="${key}" min="${min}" max="${max}" step="${step}"><output></output>`;
   l.querySelector('input').oninput = e => { p[key] = +e.target.value; syncSliders(); apply(); };
-  $('#sliders').append(l);
+  $(box || '#sliders').append(l);
 }
+$('#polish_on').onclick = () => { start(); p.polish_on = p.polish_on > .5 ? 0 : 1; syncSliders(); apply(true); };
 function syncSliders() {
-  for (const [key, , , , , unit] of SLIDERS) {
+  const on = p.polish_on > .5;
+  $('#polish_on').textContent = 'wuming 效果器：' + (on ? '開' : '關');
+  $('#polish_on').classList.toggle('on', on);
+  $('#polish').classList.toggle('off', !on);
+  for (const [key, , , , , unit] of [...SLIDERS, ...POLISH]) {
     const i = document.getElementById(key);
     i.value = p[key];
     i.nextElementSibling.textContent = key === 'echo_on' ? (p[key] > .5 ? '開' : '關') : `${+(+p[key]).toFixed(2)} ${unit}`;

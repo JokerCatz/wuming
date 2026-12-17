@@ -15,6 +15,11 @@ const c = {};
 for (const m of hdr.matchAll(/X\((\w+),\s*[-\d.f]+,\s*[-\d.f]+,\s*([-\d.]+)f?\)/g)) c[m[1]] = +m[2];
 const bad = Object.keys({ ...c, ...DEFAULTS }).filter(k => c[k] !== DEFAULTS[k]);
 check(Object.keys(c).length > 40 && !bad.length, `defaults match theremin.h (${Object.keys(c).length} params) ${bad}`);
+const bb = fs.readFileSync('build/breath_c.f64'), bc = new Float64Array(bb.buffer, bb.byteOffset, bb.length / 8);
+const sb = { phase: 0 }, pb = { ...DEFAULTS, breath: 1 };
+let worstBreath = 0;
+for (let i = 0; i < bc.length; i++) worstBreath = Math.max(worstBreath, Math.abs(oscSample(pb, sb, d[i * 3], d[i * 3 + 1], 48000) - bc[i]));
+check(bc.length === 96000 && worstBreath < 1e-6, `breath matches C: max diff ${worstBreath}`);
 // realtime path: gains computed once per 128-sample block must stay close to the per-sample reference
 vm.runInContext('globalThis.api3 = { harmonicGains, oscTick };', ctx);
 const { harmonicGains, oscTick } = ctx.api3;

@@ -2,3 +2,11 @@
 rev_on = 1
 rev_time = 0.45
 rev_wet = 0.38
+
+breath = 1
+
+# wuming 效果器（D-Lev 沒有的）
+polish_on = 1
+center = 1
+tail_wet = 0.06
+tail_time = 2.6

@@ -47,6 +47,11 @@ double th_osc_sample(const th_params *p, double *phase, double f0, double amp) {
         if (p->wave > 0) base += p->wave * (-20 * log10(h) - base); /* towards a sawtooth */
         double db = base + off[i] + (h & 1 ? p->odd_db : p->even_db)
                   + (h - 1) * (p->tilt_db + p->vol_bright * (amp - 0.7) / 2);
+        if (p->breath > 0) {
+            /* partials grow with playing level, more so the higher they are (measured; D-Lev's vmod) */
+            double lv = 20 * log10(amp + 1e-6) + 9; lv = lv < -28 ? -28 : lv > 3 ? 3 : lv;
+            db += p->breath * 0.42 * (h - 1) * lv;
+        }
         if (db > 0) db = 0;
         y += pow(10, db / 20) * fade * sin(h * w);
     }
@@ -81,15 +86,16 @@ struct th_engine {
     biquad noise_bp, form[TH_NF], lp;
     float echo[ECHO_MAX][2], echo_lp[2];
     int echo_pos;
-    th_reverb *rev;
-    float ir_time;
+    th_reverb *rev, *tail;
+    float ir_time, ir_center, tail_time, tail_center;
 };
 
 th_engine *th_new(void) {
     th_engine *e = calloc(1, sizeof *e);
     if (!e) return NULL;
     e->rev = th_reverb_new(5 * TH_SR);
-    if (!e->rev) { free(e); return NULL; }
+    e->tail = th_reverb_new(5 * TH_SR);
+    if (!e->rev || !e->tail) { th_free(e); return NULL; }
     e->f0 = 440; e->rng = 1;
     th_params p; th_defaults(&p);
     th_apply(e, &p);
@@ -99,6 +105,7 @@ th_engine *th_new(void) {
 void th_free(th_engine *e) {
     if (!e) return;
     th_reverb_free(e->rev);
+    th_reverb_free(e->tail);
     free(e);
 }
 
@@ -110,9 +117,15 @@ void th_apply(th_engine *e, const th_params *p) {
     const float hz[TH_NF] = {p->f1_hz, p->f2_hz, p->f3_hz, p->f4_hz, p->f5_hz, p->f6_hz, p->f7_hz, p->f8_hz};
     for (int i = 0; i < TH_NF; i++) bq_set(&e->form[i], 0, hz[i], p->form_q);
     bq_set(&e->lp, 1, p->lp_hz, p->lp_q);
-    if (e->ir_time != p->rev_time) {
-        th_reverb_make_ir(e->rev, p->rev_time);
-        e->ir_time = p->rev_time;
+    int on = p->polish_on > .5f;
+    float center = on ? p->center : 0;
+    if (e->ir_time != p->rev_time || e->ir_center != center) {
+        th_reverb_make_ir(e->rev, p->rev_time, 0.028f - 0.006f * center, 4500, center);
+        e->ir_time = p->rev_time; e->ir_center = center;
+    }
+    if (on && p->tail_wet > 0 && (e->tail_time != p->tail_time || e->tail_center != center)) {
+        th_reverb_make_ir(e->tail, p->tail_time, 0.060f, 3200, center);
+        e->tail_time = p->tail_time; e->tail_center = center;
     }
 }
 
@@ -147,10 +160,16 @@ void th_process(th_engine *e, double f0, double amp, float *out, int frames) {
         e->echo_pos = (e->echo_pos + 1) % ECHO_MAX;
         for (int c = 0; c < 2; c++) s[c] += p->echo_mix * e->echo_lp[c];
 
-        float wet[2], w = p->rev_on > .5f ? p->rev_wet : 0;
+        float wet[2], tw[2] = {0, 0}, w = 0, wt = 0;
+        if (p->rev_on > .5f) {
+            w = p->rev_wet;
+            if (p->polish_on > .5f) { w *= 1 - p->center * (1 - 0.16f / 0.38f); wt = p->tail_wet; }
+            if (w + wt > 1) w = 1 - wt;
+        }
         th_reverb_tick(e->rev, s, wet);
+        if (wt > 0) th_reverb_tick(e->tail, s, tw);
         for (int c = 0; c < 2; c++) {
-            double v = (s[c] * (1 - w) + wet[c] * w) * p->master;
+            double v = (s[c] * (1 - w - wt) + wet[c] * w + tw[c] * wt) * p->master;
             double m = fabs(v); /* transparent below 0.8, soft knee above: don't colour the timbre */
             if (m > 0.8) v = copysign(0.8 + 0.2 * tanh((m - 0.8) / 0.2), v);
             out[2 * n + c] = v;

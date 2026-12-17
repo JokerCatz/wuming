@@ -35,6 +35,7 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   await sleep(3500);
   check(await js(`document.querySelector('#presets .on')?.dataset.name`) === '01_eyck_dlev', 'default template loads from presets/');
   check(await js(`document.documentElement.scrollWidth <= 390`), 'no horizontal overflow at phone width');
+  check(await js('p.polish_on === 1'), 'default template has the polish group on');
   await touch('touchStart', 190, 180);
   await sleep(1500);
   check(await peak() > 0.02, 'touching the pad makes sound');
@@ -59,6 +60,15 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
     for (let i = 0; i < 40 && await js(`document.querySelector('#presets .on').dataset.name`) !== n; i++) await sleep(200);
     check(await js(`document.querySelector('#presets .on').dataset.name`) === n && await peak() > 0.01, `instrument ${n} sounds, song keeps running`);
   }
+  await tap('#presets button[data-name="01_eyck_dlev"]');
+  for (let i = 0; i < 40 && !await js('p.polish_on === 1'); i++) await sleep(200);
+  await sleep(800);
+  check(await js('!!revs.tail') && await peak() > 0.01, 'polish on: long tail reverb is running');
+  await tap('#polish_on');
+  await sleep(1200);
+  check(await js('p.polish_on === 0 && !revs.tail') && await peak() > 0.01, 'polish off: tail reverb is gone, sound continues');
+  await tap('#presets button[data-name="08_musical_saw"]');
+  for (let i = 0; i < 40 && !await js('p.vib_depth === 65'); i++) await sleep(200);
   check(await js('p.vib_depth === 65 && p.glide_ms === 170 && exprKey === "6.3,65,170"'), 'instrument brings its own vibrato and glide');
   await tap('#songs button[data-name="04_going_home"]');
   await sleep(4500);

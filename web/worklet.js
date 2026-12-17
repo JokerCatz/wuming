@@ -10,6 +10,7 @@ const DEFAULTS = {
   echo_on: 0, echo_time: .36, echo_fb: .34, echo_mix: .28, echo_tone: 2600,
   rev_on: 1, rev_time: .45, rev_wet: .38,
   wave: 0, vib_rate: 5.5, vib_depth: 28, glide_ms: 40,
+  polish_on: 0, breath: 0, center: 1, tail_wet: .06, tail_time: 2.6,
 };
 
 const KNOT_HZ = [320, 395, 495];
@@ -25,12 +26,14 @@ function harmonicGains(p, f0, amp, sr, out) {
   const k = f0 < KNOT_HZ[1] ? 0 : 1;
   const t = Math.min(1, Math.max(0, (f0 - KNOT_HZ[k]) / (KNOT_HZ[k + 1] - KNOT_HZ[k])));
   const nyq = Math.min(16000, sr * .45);
+  // partials grow with playing level, more so the higher they are (measured; D-Lev's vmod)
+  const breath = p.breath > 0 ? p.breath * .42 * Math.min(3, Math.max(-28, 20 * Math.log10(amp + 1e-6) + 9)) : 0;
   for (let i = 0, h = 2; i < 11; i++, h++) {
     const fade = Math.min(1, (nyq - f0 * h) / 2000);
     if (fade <= 0) { out[i] = 0; continue; }
     let base = KNOT_DB[k][i] + t * (KNOT_DB[k + 1][i] - KNOT_DB[k][i]);
     if (p.wave > 0) base += p.wave * (-20 * Math.log10(h) - base); // towards a sawtooth
-    const db = base + p[HKEYS[i]] + (h & 1 ? p.odd_db : p.even_db) + (h - 1) * (p.tilt_db + p.vol_bright * (amp - .7) / 2);
+    const db = base + p[HKEYS[i]] + (h & 1 ? p.odd_db : p.even_db) + (h - 1) * (p.tilt_db + p.vol_bright * (amp - .7) / 2 + breath);
     out[i] = Math.pow(10, Math.min(0, db) / 20) * fade;
   }
   return out;

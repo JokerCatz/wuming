@@ -224,39 +224,43 @@ static void select_slot(int i) {
 }
 
 /* ---- widgets ---- */
-typedef struct { float *v, lo, hi; int log, integer; const char *label, *unit; SDL_Rect r; int vertical; } slider;
-typedef struct { float *v; SDL_Rect r; } toggle;
+typedef struct { float *v, lo, hi; int log, integer; const char *label, *unit; SDL_Rect r; int vertical, page; } slider;
+typedef struct { float *v; SDL_Rect r; int page; } toggle;
 typedef struct { const char *label; SDL_Rect r; int id; } button;
 static slider sliders[64]; static int n_sliders;
 static toggle toggles[8]; static int n_toggles;
 static button buttons[8]; static int n_buttons;
 enum { B_PLAY, B_ORIG, B_REC, B_A, B_B, B_SAVE };
 static SDL_Rect formbox;
+static int page; /* right panel: 0 = D-Lev-style modules, 1 = wuming polish */
+static const SDL_Rect tabs[2] = {{900, 8, 236, 30}, {1144, 8, 236, 30}};
+#define VISIBLE(p) ((p) < 0 || (p) == page)
 
 static void add_slider(float *v, float lo, float hi, int lg, const char *label, const char *unit, int x, int y) {
-    sliders[n_sliders++] = (slider){v, lo, hi, lg, 0, label, unit, {x, y, 480, 22}, 0};
+    sliders[n_sliders++] = (slider){v, lo, hi, lg, 0, label, unit, {x, y, 480, 22}, 0, 0};
 }
 
 static void build_ui(void) {
-    int x = 900, y = 14;
-#define HEAD(field) toggles[n_toggles++] = (toggle){&cur.field, {x, y, 480, 22}}; y += 25
+    int x = 900, y = 46;
+#define HEAD(field) toggles[n_toggles++] = (toggle){&cur.field, {x, y, 480, 22}, 0}; y += 25
 #define S(f, lo, hi, lg, label, unit) add_slider(&cur.f, lo, hi, lg, label, unit, x, y); y += 24
-    y += 25; /* "諧波" header, no switch */
+    y += 0; /* first group needs no header: the tab names it */
     S(odd_db, -40, 18, 0, "奇次諧波", "dB");
     S(even_db, -40, 40, 0, "偶次諧波", "dB");
     S(tilt_db, -12, 6, 0, "亮度", "dB/階");
     S(vol_bright, -12, 12, 0, "音量→亮度", "");
+    S(breath, 0, 1.5f, 0, "呼吸（越大聲越亮，D-Lev 的 vmod）", "");
     float *h[TH_NH] = {&cur.h2,&cur.h3,&cur.h4,&cur.h5,&cur.h6,&cur.h7,&cur.h8,&cur.h9,&cur.h10,&cur.h11,&cur.h12};
     static const char *hn[TH_NH] = {"2","3","4","5","6","7","8","9","10","11","12"};
     for (int i = 0; i < TH_NH; i++)
-        sliders[n_sliders++] = (slider){h[i], -40, 40, 0, 0, hn[i], "dB", {x + i * 44, y + 4, 38, 92}, 1};
-    y += 120;
+        sliders[n_sliders++] = (slider){h[i], -40, 40, 0, 0, hn[i], "dB", {x + i * 44, y + 4, 38, 72}, 1, 0};
+    y += 98;
     HEAD(noise_on);
     S(noise_level, 0, 1, 0, "音量", "");
     S(noise_freq, 200, 8000, 1, "頻率", "Hz");
     y += 6;
     HEAD(form_on);
-    formbox = (SDL_Rect){x, y, 480, 100}; y += 104;
+    formbox = (SDL_Rect){x, y, 480, 82}; y += 86;
     S(form_q, 1, 30, 1, "共鳴尖銳度", "");
     y += 6;
     HEAD(lp_on);
@@ -272,15 +276,23 @@ static void build_ui(void) {
     HEAD(rev_on);
     S(rev_time, 0.1f, 4, 1, "長度", "s");
     S(rev_wet, 0, 1, 0, "濕度", "");
-    y += 31; /* "樂器" header */
+    y += 26; /* "樂器" header */
     S(wave, 0, 1, 0, "諧波基底 量測→鋸齒", "");
     S(vib_rate, 0, 10, 0, "vibrato 速度（歌）", "Hz");
     S(vib_depth, 0, 100, 0, "vibrato 深度（歌）", "cents");
     S(glide_ms, 5, 400, 1, "滑音時間（歌）", "ms");
+    int first = n_sliders;
+    y = 56;
+    toggles[n_toggles++] = (toggle){&cur.polish_on, {x, y, 480, 22}, 1}; y += 40;
+    S(center, 0, 1, 0, "置中（主音扎實，殘響變輕）", "");
+    y += 8;
+    S(tail_wet, 0, 0.3f, 0, "長尾巴", "");
+    S(tail_time, 0.5f, 4, 0, "尾巴長度", "s");
+    for (int i = first; i < n_sliders; i++) sliders[i].page = 1;
     add_slider(&cur.master, 0, 1, 0, "總音量", "", 20, 862);
-    sliders[n_sliders - 1].r.w = 420;
+    sliders[n_sliders - 1].r.w = 420; sliders[n_sliders - 1].page = -1;
     add_slider(&cur.octave, -3, 3, 0, "八度", "", 460, 862);
-    sliders[n_sliders - 1].r.w = 420; sliders[n_sliders - 1].integer = 1;
+    sliders[n_sliders - 1].r.w = 420; sliders[n_sliders - 1].integer = 1; sliders[n_sliders - 1].page = -1;
     static const char *bl[] = {"播放/停止  Space", "原音對照  O", "錄製  R", "A", "B", "存成 template  S"};
     int bx = 20, bw[] = {170, 140, 100, 50, 50, 190};
     for (int i = 0; i < 6; i++) { buttons[n_buttons++] = (button){bl[i], {bx, 10, bw[i], 30}, i}; bx += bw[i] + 32; }
@@ -422,19 +434,24 @@ static void draw(void) {
         }
     }
 
-    text(font, 900, 12, 150, 158, 175, "諧波");
+    static const char *tab_name[2] = {"音色（D-Lev 架構）", "wuming 效果器"};
+    for (int i = 0; i < 2; i++) {
+        if (i == page) fill(tabs[i], 70, 110, 105); else fill(tabs[i], 48, 53, 66);
+        text(font, tabs[i].x + 14, tabs[i].y + 4, 225, 225, 225, tab_name[i]);
+    }
     for (int i = 0; i < n_sliders; i++)
-        if (sliders[i].v == &cur.wave) text(font, 900, sliders[i].r.y - 24, 150, 158, 175, "樂器");
-    static const char *tn[] = {"Noise", "Formant 共鳴峰（拖點：左右 = 頻率，上下 = 強度）", "Low-pass 濾波", "Echo", "殘響"};
+        if (sliders[i].v == &cur.wave && !page) text(font, 900, sliders[i].r.y - 24, 150, 158, 175, "樂器");
+    static const char *tn[] = {"Noise", "Formant 共鳴峰（拖點：左右 = 頻率，上下 = 強度）", "Low-pass 濾波", "Echo", "殘響", "整組開 / 關"};
     for (int i = 0; i < n_toggles; i++) {
+        if (!VISIBLE(toggles[i].page)) continue;
         int on = *toggles[i].v > .5f;
         SDL_Rect r = toggles[i].r;
         fill((SDL_Rect){r.x, r.y + 3, 30, 16}, on ? 70 : 48, on ? 150 : 53, on ? 135 : 66);
         fill((SDL_Rect){r.x + (on ? 16 : 2), r.y + 5, 12, 12}, 225, 225, 225);
         text(font, r.x + 40, r.y - 1, on ? 225 : 150, on ? 225 : 158, on ? 225 : 175, tn[i]);
     }
-    fill(formbox, 18, 20, 26);
-    for (int i = 0; i < TH_NF; i++) {
+    if (!page) fill(formbox, 18, 20, 26);
+    for (int i = 0; !page && i < TH_NF; i++) {
         SDL_Point p = form_pt(i);
         SDL_SetRenderDrawColor(ren, 70, 110, 105, 255);
         SDL_RenderDrawLine(ren, p.x, p.y, p.x, formbox.y + formbox.h);
@@ -442,6 +459,7 @@ static void draw(void) {
     }
     for (int i = 0; i < n_sliders; i++) {
         slider *s = &sliders[i];
+        if (!VISIBLE(s->page)) continue;
         float u = to_unit(s, *s->v);
         fill(s->r, 40, 44, 55);
         char l[96];
@@ -472,12 +490,14 @@ static void pad_input(int x, int y) {
     SDL_UnlockAudioDevice(dev);
 }
 
+static int slow_param(const float *v) { return v == &cur.rev_time || v == &cur.center || v == &cur.tail_time; }
+
 static void drag_to(int x, int y) {
     if (drag == DRAG_PAD) pad_input(x, y);
     else if (drag == DRAG_SLIDER) {
         slider *s = &sliders[drag_i];
         *s->v = from_unit(s, s->vertical ? 1 - (y - s->r.y) / (float)s->r.h : (x - s->r.x) / (float)s->r.w);
-        if (s->v != &cur.rev_time) apply(); /* IR rebuild is slow: done on release */
+        if (!slow_param(s->v)) apply(); /* IR rebuild is slow: done on release */
     } else if (drag == DRAG_FORM) {
         float u = (x - formbox.x) / (float)formbox.w, v = 1 - (y - formbox.y) / (float)formbox.h;
         u = u < 0 ? 0 : u > 1 ? 1 : u; v = v < 0 ? 0 : v > 1 ? 1 : v;
@@ -527,23 +547,24 @@ static void handle(const SDL_Event *e) {
         m = (SDL_Point){e->button.x, e->button.y};
         if (e->button.button == SDL_BUTTON_RIGHT) {
             for (int i = 0; i < n_sliders; i++)
-                if (SDL_PointInRect(&m, &sliders[i].r)) {
+                if (VISIBLE(sliders[i].page) && SDL_PointInRect(&m, &sliders[i].r)) {
                     *sliders[i].v = *(float *)((char *)&loaded + ((char *)sliders[i].v - (char *)&cur));
                     apply();
                 }
             break;
         }
         if (e->button.button != SDL_BUTTON_LEFT) break;
+        for (int i = 0; i < 2; i++) if (SDL_PointInRect(&m, &tabs[i])) { page = i; return; }
         if (SDL_PointInRect(&m, &pad)) {
             SDL_LockAudioDevice(dev); au.playing = 0; SDL_UnlockAudioDevice(dev);
             drag = DRAG_PAD;
         }
         for (int i = 0; i < n_buttons; i++) if (SDL_PointInRect(&m, &buttons[i].r)) press(buttons[i].id);
         for (int i = 0; i < n_toggles; i++)
-            if (SDL_PointInRect(&m, &toggles[i].r)) { *toggles[i].v = *toggles[i].v > .5f ? 0 : 1; apply(); }
+            if (VISIBLE(toggles[i].page) && SDL_PointInRect(&m, &toggles[i].r)) { *toggles[i].v = *toggles[i].v > .5f ? 0 : 1; apply(); }
         for (int i = 0; i < n_sliders; i++)
-            if (SDL_PointInRect(&m, &sliders[i].r)) { drag = DRAG_SLIDER; drag_i = i; }
-        if (SDL_PointInRect(&m, &formbox)) {
+            if (VISIBLE(sliders[i].page) && SDL_PointInRect(&m, &sliders[i].r)) { drag = DRAG_SLIDER; drag_i = i; }
+        if (!page && SDL_PointInRect(&m, &formbox)) {
             long best = 1L << 60;
             for (int i = 0; i < TH_NF; i++) {
                 SDL_Point p = form_pt(i);
@@ -575,7 +596,7 @@ static void handle(const SDL_Event *e) {
     case SDL_MOUSEBUTTONUP:
         if (e->button.button != SDL_BUTTON_LEFT) break;
         if (drag == DRAG_PAD) { SDL_LockAudioDevice(dev); au.in_vol = 0; SDL_UnlockAudioDevice(dev); }
-        if (drag == DRAG_SLIDER && sliders[drag_i].v == &cur.rev_time) apply();
+        if (drag == DRAG_SLIDER && slow_param(sliders[drag_i].v)) apply();
         drag = DRAG_NONE;
         break;
     }
@@ -653,6 +674,16 @@ static int selftest(const char *shot) {
     load_preset("presets/04_cello_ish.preset");
     frames_for(500);
     expect(au.playing, "switching template keeps the performance running");
+    load_preset("presets/01_eyck_dlev.preset");
+    mouse(SDL_MOUSEBUTTONDOWN, tabs[1].x + 20, tabs[1].y + 10);
+    mouse(SDL_MOUSEBUTTONUP, 0, 0);
+    float was_on = cur.polish_on;
+    for (int i = 0; i < n_toggles; i++)
+        if (toggles[i].v == &cur.polish_on) mouse(SDL_MOUSEBUTTONDOWN, toggles[i].r.x + 10, toggles[i].r.y + 10);
+    mouse(SDL_MOUSEBUTTONUP, 0, 0);
+    expect(page == 1 && was_on == 1 && cur.polish_on == 0, "polish group has its own tab and master switch");
+    mouse(SDL_MOUSEBUTTONDOWN, tabs[0].x + 20, tabs[0].y + 10);
+    mouse(SDL_MOUSEBUTTONUP, 0, 0);
     load_preset("presets/07_clarinet.preset");
     load_perf("songs/02_swan.song");
     frames_for(500);

@@ -15,7 +15,7 @@ int main(int argc, char **argv) {
     FILE *o = fopen(argv[3], "wb");
     if (!o) { perror(argv[3]); return 1; }
     int step = TH_SR / TH_PERF_HZ;
-    int tail = (int)((p.rev_time + (p.echo_on > .5f ? 4 : .5f)) * TH_PERF_HZ);
+    int tail = (int)((p.rev_time + (p.echo_on > .5f ? 4 : .5f) + (p.polish_on > .5f ? p.tail_time : 0)) * TH_PERF_HZ);
     uint32_t data = (uint32_t)(perf.n + tail) * step * 4;
     uint32_t h[11] = {0x46464952, data + 36, 0x45564157, 0x20746d66, 16, 0x20001, TH_SR, TH_SR * 4, 0x100004, 0x61746164, data};
     fwrite(h, 4, 11, o);
