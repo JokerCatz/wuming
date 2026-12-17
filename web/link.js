@@ -4,6 +4,48 @@
 // The "1." is the format version: links already shared must keep opening, so a new format gets a new number.
 const LINK_MAX_BYTES = 512 * 1024, LINK_MAX_FRAMES = 100 * 600;
 
+// A pitch tracker only guesses when there is almost no sound, so a measured performance is cleaned before encoding:
+// below the gate it becomes silence, with the pitch parked where the neighbouring notes need it.
+function gateCurve(f0, amp, gate) {
+  const n = f0.length, on = [], F = f0.slice(), A = amp.slice();
+  if (!(gate > 0)) return { f0: F, amp: A };
+  for (let i = 0, open = false; i < n; i++) on.push(open = f0[i] > 0 && amp[i] >= (open ? gate : gate * 1.6));
+  const runs = [];
+  for (let i = 0; i < n;) {
+    if (!on[i]) { i++; continue; }
+    let j = i;
+    while (j < n && on[j]) j++;
+    const prev = runs[runs.length - 1];
+    if (prev && i - prev[1] < 12) prev[1] = j; // a short dip inside a note is still that note
+    else runs.push([i, j]);
+    i = j;
+  }
+  const notes = runs.filter(([a, b]) => b - a >= 8); // shorter than 80 ms: a blip, not a note
+  if (!notes.length) return { f0: F.fill(440), amp: A.fill(0) };
+  // the other classic tracker error: a loud note read exactly an octave off for a moment
+  const src = f0.slice(), voiced = [];
+  for (const [a, b] of notes) for (let i = a; i < b; i++) if (on[i]) voiced.push(i);
+  voiced.forEach((i, v) => {
+    const around = voiced.slice(Math.max(0, v - 35), v + 36).map(m => f0[m]).sort((x, y) => x - y);
+    const off = Math.log2(f0[i] / around[around.length >> 1]);
+    if (Math.abs(off) > .75 && Math.abs(off) < 1.25) src[i] = f0[i] * (off < 0 ? 2 : .5);
+  });
+  const good = i => on[i] ? src[i] : 0;
+  let at = 0;
+  notes.forEach(([a, b], k) => {
+    for (let i = a; i < b; i++) {
+      const near = [];
+      for (let m = Math.max(a, i - 2); m < Math.min(b, i + 3); m++) if (good(m)) near.push(src[m]);
+      F[i] = near.length ? near.sort((x, y) => x - y)[near.length >> 1] : F[i - 1]; // 50 ms median: drops one-frame glitches
+    }
+    const before = k ? F[notes[k - 1][1] - 1] : F[a], mid = k ? (at + a) >> 1 : 0;
+    for (let i = at; i < a; i++) { F[i] = i < mid ? before : F[a]; A[i] = 0; }
+    at = b;
+  });
+  for (let i = at; i < n; i++) { F[i] = F[at - 1]; A[i] = 0; }
+  return { f0: F, amp: A };
+}
+
 function encodeCurve(f0, amp) {
   const out = [];
   const put = v => { for (; v > 127; v >>>= 7) out.push(v & 127 | 128); out.push(v); };
@@ -58,4 +100,4 @@ async function inflateLink(payload) {
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
-if (typeof module !== 'undefined') module.exports = { encodeCurve, decodeCurve };
+if (typeof module !== 'undefined') module.exports = { gateCurve, encodeCurve, decodeCurve };

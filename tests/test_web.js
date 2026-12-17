@@ -47,4 +47,21 @@ for (let k = 0; k < arr.parts.length; k++) {
   for (let i = 0; i < r.f0.length; i++, at += 2) { pf = Math.max(pf, Math.abs(r.f0[i] - ac[at])); pa = Math.max(pa, Math.abs(r.amp[i] - ac[at + 1])); }
 }
 check(at === ac.length && pf < .01 && pa < .001, `expressive 4-part song matches C: max df ${pf.toFixed(5)} Hz, max da ${pa.toFixed(6)}`);
+const { gateCurve } = require('../web/link.js');
+const gf = Array(300).fill(330), ga = Array(300).fill(.4);
+for (let i = 100; i < 200; i++) { gf[i] = 70 + i; ga[i] = .01; }   // quiet stretch with a garbage pitch
+for (let i = 200; i < 300; i++) gf[i] = 495;
+gf[50] = 90;                                                        // one-frame glitch in a loud note
+for (let i = 250; i < 256; i++) ga[i] = .01;                        // short dip inside a note
+const gated = gateCurve(gf, ga, .03);
+check(gated.amp.slice(100, 200).every(a => a === 0), 'gate: quiet stretch becomes silence');
+check(gated.f0.every(f => f === 330 || f === 495), 'gate: no garbage pitch survives, including a one-frame glitch');
+check(gated.f0[199] === 495 && gated.f0[100] === 330, 'gate: pitch changes during the silence, so the next note does not slide in');
+check(gated.amp.slice(250, 256).every(a => a === .01), 'gate: a short dip inside a note is kept');
+check(gateCurve(gf, ga, 0).f0[150] === gf[150], 'gate: 0 keeps every frame');
+const of0 = Array(300).fill(494);
+for (let i = 140; i < 160; i++) of0[i] = 247;
+check(gateCurve(of0, Array(300).fill(.4), .03).f0.every(f => f === 494), 'gate: a short octave misread is folded back');
+const leap = Array.from({ length: 400 }, (_, i) => i < 200 ? 247 : 494);
+check(gateCurve(leap, Array(400).fill(.4), .03).f0[100] === 247, 'gate: a real octave leap between long notes is left alone');
 process.exit(fails ? 1 : 0);
