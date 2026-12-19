@@ -118,7 +118,7 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   check(await js(`playing?.startsWith('c=1.') && song.curve.f0.length === 900`) && await peak() > 0.02, 'a #c= link carries a performance curve and plays it');
   check(await js(`Math.abs(1200 * Math.log2(song.curve.f0[400] / (220 * Math.SQRT2))) < 6`), 'the decoded curve is within a few cents of the source');
   await open('e', '#c=1.this-is-not-valid');
-  check(await js(`playing === null && document.querySelector('#err').textContent.includes('打不開') && document.querySelectorAll('#songs button').length === 7`), 'a broken link shows an error and leaves the page working');
+  check(await js(`playing === null && document.querySelector('#err').textContent.length > 0 && document.querySelectorAll('#songs button').length === 7`), 'a broken link shows an error and leaves the page working');
   await cmd('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.__locked = true;
     addEventListener('touchstart', () => window.__locked = false, true);
@@ -130,6 +130,14 @@ const check = (ok, msg) => { console.log((ok ? '  ok   ' : ' FAIL  ') + msg); fa
   await tap('#gate');
   await sleep(2500);
   check(await js(`playing === '09_bang_chhun_hong' && document.querySelector('#gate').hidden && fingers.size === 0`) && await peak() > 0.02, 'one tap on it starts the song');
+  await open('lang1', '');
+  await js(`localStorage.setItem('wuming.lang', 'zh-Hans')`);
+  await open('lang2', '#' + encodeURIComponent('望春風'));
+  check(await js(`LANG === 'zh-Hans' && document.querySelector('#songs button').textContent === '▶ 望春风' && document.querySelector('h2').textContent === '歌' && document.documentElement.lang === 'zh-Hans' && document.querySelector('#gate').textContent === '▶ 点一下播放 望春风'`), 'saved language switches the whole page, and a Traditional-title link still finds the song');
+  await js(`localStorage.setItem('wuming.lang', 'en')`);
+  await open('lang3', '');
+  check(await js(`document.querySelector('#presets button').textContent === 'Wuming' && document.querySelector('#polish_on').textContent === 'wuming effects: on'`), 'English page text');
+  await js(`localStorage.removeItem('wuming.lang')`);
 })().catch(e => { console.error(e); fails++; }).finally(async () => {
   chrome.kill(); await sleep(500);
   fs.rmSync(dir, { recursive: true, force: true });

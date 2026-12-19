@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>wuming 嗚鳴 · theremin</title>
@@ -10,7 +10,8 @@
   header { display: flex; align-items: baseline; gap: 10px; }
   h1 { font-size: 20px; margin: 0; font-weight: 600; }
   header span { color: #969eaf; font-size: 13px; }
-  header a { margin-left: auto; color: #5abeaa; font-size: 13px; }
+  header select { margin-left: auto; background: #30353f; color: inherit; border: 0; border-radius: 999px; padding: 4px 8px; font-size: 13px; }
+  header a { margin-left: 4px; color: #5abeaa; font-size: 13px; }
   #pad { position: relative; margin: 10px 0; height: 52vh; height: 52svh; min-height: 260px; border-radius: 12px; overflow: hidden;
          background: #12141a; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
   canvas { display: block; width: 100%; height: 100%; }
@@ -32,51 +33,49 @@
   .hint { color: #969eaf; font-size: 12px; margin-top: 14px; }
   #err { color: #ff8c7a; }
 </style>
-<header><h1>wuming 嗚鳴</h1><span>theremin</span><a href="https://github.com/JokerCatz/wuming">GitHub</a></header>
+<header><h1>wuming 嗚鳴</h1><span>theremin</span><select id="lang" aria-label="Language"></select><a href="https://github.com/JokerCatz/wuming">GitHub</a></header>
 <div id="pad"><canvas></canvas><button id="gate" hidden></button></div>
 <div id="err"></div>
-<h2>歌</h2>
+<h2 data-i18n="songs"></h2>
 <div class="row" id="songs"></div>
-<h2>樂器</h2>
+<h2 data-i18n="instruments"></h2>
 <div class="row" id="presets"></div>
 <div id="sliders"></div>
 <fieldset id="polish"><legend><button id="polish_on"></button></legend>
-  <p>D-Lev 沒有、我們自己加的：置中讓主音扎實，長尾巴是很輕的長殘響。</p>
+  <p data-i18n="polishNote"></p>
   <div id="polish-sliders"></div>
 </fieldset>
-<div class="hint">按住上面的區域拖拉：左右 = 音高，上下 = 音量，放開收音。vibrato 要自己左右晃出來。可以多指一起按，最多五個聲部。<br>
-建議戴耳機；手機喇叭放不太出這個音色。沒聲音的話檢查靜音鍵和媒體音量。<br>
-Ave verum corpus 譜：Klaus Rettinghaus / <a href="https://www.mutopiaproject.org" style="color:inherit">Mutopia Project</a>，CC BY 4.0。</div>
+<div class="hint"><span data-i18n="hint"></span><br><span data-i18n="hint2"></span><br><span data-i18n="credit" data-html></span></div>
+<script src="i18n.js"></script>
 <script>
-const PRESETS = [
-  ['01_eyck_dlev', '嗚鳴'], ['10_eyck_plain', '嗚鳴 原版'], ['02_eyck_dry', '全乾'], ['03_eyck_echo', 'Echo'],
-  ['04_cello_ish', '大提琴'], ['09_violin', '小提琴'], ['05_voice_ish', '人聲'],
-  ['07_clarinet', '單簧管'], ['06_flute_ish', '笛'], ['08_musical_saw', '鋸琴'],
-];
+const PRESETS = ['01_eyck_dlev', '10_eyck_plain', '02_eyck_dry', '03_eyck_echo', '04_cello_ish', '09_violin',
+  '05_voice_ish', '07_clarinet', '06_flute_ish', '08_musical_saw'];
 const SONGS = [
-  // [file, label, link: page.html#link plays it]
-  ['09_bang_chhun_hong', '望春風', 'bang-chhun-hong'], ['10_u_ia_hue', '雨夜花', 'u-ia-hue'],
-  ['08_ave_verum', 'Ave verum corpus', 'ave-verum'], ['07_shchedryk_arr', 'Shchedryk · 編曲', 'shchedryk'],
-  ['02_swan', '天鵝', 'swan'], ['03_vocalise', 'Vocalise', 'vocalise'], ['04_going_home', '念故鄉', 'going-home'],
+  // [file, label key or text, link: page.html#link plays it]
+  ['09_bang_chhun_hong', 'g_09_bang_chhun_hong', 'bang-chhun-hong'], ['10_u_ia_hue', 'g_10_u_ia_hue', 'u-ia-hue'],
+  ['08_ave_verum', 'g_08_ave_verum', 'ave-verum'], ['07_shchedryk_arr', 'g_07_shchedryk_arr', 'shchedryk'],
+  ['02_swan', 'g_02_swan', 'swan'], ['03_vocalise', 'g_03_vocalise', 'vocalise'], ['04_going_home', 'g_04_going_home', 'going-home'],
 ];
+const songLabel = l => TEXT.en[l] ? t(l) : l; // built-in songs carry a key, shared ones their own title
 const SLIDERS = [
-  ['odd_db', '奇次諧波', -40, 18, 1, 'dB'], ['even_db', '偶次諧波', -40, 40, 1, 'dB'],
-  ['tilt_db', '亮度', -12, 6, .5, 'dB'], ['breath', '呼吸', 0, 1.5, .05, ''], ['rev_time', '殘響長度', .1, 4, .05, 's'],
-  ['rev_wet', '殘響濕度', 0, 1, .01, ''], ['vib_depth', '歌 vibrato', 0, 100, 1, '¢'], ['glide_ms', '歌 滑音', 5, 400, 5, 'ms'], ['echo_on', 'Echo', 0, 1, 1, ''], ['master', '總音量', 0, 1, .01, ''],
+  ['odd_db', -40, 18, 1, 'dB'], ['even_db', -40, 40, 1, 'dB'],
+  ['tilt_db', -12, 6, .5, 'dB'], ['breath', 0, 1.5, .05, ''], ['rev_time', .1, 4, .05, 's'],
+  ['rev_wet', 0, 1, .01, ''], ['vib_depth', 0, 100, 1, '¢'], ['glide_ms', 5, 400, 5, 'ms'], ['echo_on', 0, 1, 1, ''], ['master', 0, 1, .01, ''],
 ];
-const POLISH = [
-  ['center', '置中', 0, 1, .05, ''],
-  ['tail_wet', '長尾巴', 0, .3, .01, ''], ['tail_time', '尾巴長度', .5, 4, .1, 's'],
-];
+const POLISH = [['center', 0, 1, .05, ''], ['tail_wet', 0, .3, .01, ''], ['tail_time', .5, 4, .1, 's']];
 const LO = 130.813, HI = 1046.502; // C3..C6: three octaves fit a phone screen
 let p, ctx, node, dry, wet, tailWet, revs = {}, irTimer = 0, master, analyser, starting;
 let playing = null, song = null, state = { f0: 440, amp: 0, voices: [] };
 const COLORS = ['#ffb054', '#5ac8fa', '#ff6f91', '#8fe36b', '#b794f6']; // one per finger or song part
 const $ = s => document.querySelector(s);
+document.documentElement.lang = LANG;
+for (const el of document.querySelectorAll('[data-i18n]')) el[el.hasAttribute('data-html') ? 'innerHTML' : 'textContent'] = t(el.dataset.i18n);
+for (const [code, name] of Object.entries(LANGS)) $('#lang').add(new Option(name, code, false, code === LANG));
+$('#lang').onchange = e => { try { localStorage.setItem('wuming.lang', e.target.value); } catch {} location.reload(); };
 
 async function fetchPreset(name) {
   const res = await fetch(`../presets/${name}.preset`);
-  if (!res.ok) throw new Error(`讀不到 template ${name} (${res.status})`);
+  if (!res.ok) throw new Error(`${t('errPreset')}${name} (${res.status})`);
   const next = { ...DEFAULTS };
   for (const line of (await res.text()).split('\n')) {
     const m = line.match(/^\s*([a-z0-9_]+)\s*=\s*(-?[\d.]+)/);
@@ -189,7 +188,7 @@ function start() {
     wet.connect(master); tailWet.connect(master);
     master.connect(pre).connect(limit).connect(analyser).connect(ctx.destination);
     apply();
-  })().catch(e => { $('#err').textContent = '無法啟動音訊：' + e.message; throw e; });
+  })().catch(e => { $('#err').textContent = t('errAudio') + e.message; throw e; });
 }
 
 let exprKey = '';
@@ -212,7 +211,7 @@ const shared = new Map(); // fragment -> parsed song or curve that arrived in a 
 async function readSong(name, label) {
   if (shared.has(name)) return shared.get(name);
   const res = await fetch(`../songs/${name}.song`);
-  if (!res.ok) throw new Error(`讀不到 ${label} (${res.status})`);
+  if (!res.ok) throw new Error(`${t('errSong')}${label} (${res.status})`);
   return parseSong(await res.text());
 }
 async function playSong(name, label) {
@@ -229,12 +228,12 @@ async function playSong(name, label) {
   } catch (e) { $('#err').textContent = e.message; }
 }
 function setLink(link) { history.replaceState(null, '', link ? '#' + link : location.pathname + location.search); }
-function addSongButton([name, label, link]) {
+function addSongButton([name, text, link]) {
   const b = document.createElement('button');
-  b.textContent = '▶ ' + label; b.dataset.name = name;
+  b.textContent = '▶ ' + songLabel(text); b.dataset.name = name; b.dataset.text = text;
   b.onclick = () => {
     if (playing === name) { start(); setLink(null); return setSong(null); }
-    setLink(link); playSong(name, label);
+    setLink(link); playSong(name, songLabel(text));
   };
   $('#songs').append(b);
 }
@@ -244,13 +243,13 @@ SONGS.forEach(addSongButton);
 async function sharedFromLink(frag) {
   const bytes = await inflateLink(frag.slice(2));
   let item, label;
-  if (frag[0] === 'c') { item = { curve: decodeCurve(bytes) }; label = '分享的演奏'; }
+  if (frag[0] === 'c') { item = { curve: decodeCurve(bytes) }; label = t('sharedCurve'); }
   else {
     item = parseSong(new TextDecoder().decode(bytes));
     const beats = item.parts.map(pt => pt.notes.reduce((s, n) => s + n.beats, 0));
     if (!(item.tempo >= 10 && item.tempo <= 600) || item.parts.length > 4 || item.parts.some(pt => !pt.notes.length)
-        || !(Math.max(...beats) * 60 / item.tempo <= 600)) throw new Error('連結裡的譜不完整或太長');
-    label = (item.title || '分享的旋律').slice(0, 60);
+        || !(Math.max(...beats) * 60 / item.tempo <= 600)) throw new Error(t('errLinkBad'));
+    label = (item.title || t('sharedSong')).slice(0, 60);
   }
   if (!shared.has(frag)) { shared.set(frag, item); SONGS.push([frag, label, frag]); addSongButton(SONGS[SONGS.length - 1]); }
 }
@@ -259,48 +258,48 @@ async function sharedFromLink(frag) {
 function songFromLink() {
   let want = location.hash.slice(1);
   try { want = decodeURIComponent(want); } catch {}
-  return SONGS.find(([, label, link]) => want && (want === link || want === label));
+  return SONGS.find(([, text, link]) => want && (want === link || want === text || (TEXT.en[text] && tAll(text).includes(want))));
 }
 async function openLink() {
   $('#err').textContent = '';
   const frag = location.hash.slice(1);
   if (/^[sc]=/.test(frag) && !shared.has(frag)) {
     try { await sharedFromLink(frag); }
-    catch (e) { $('#err').textContent = '打不開這條連結：' + (e.message || e.name); $('#gate').hidden = true; return; }
+    catch (e) { $('#err').textContent = t('errLink') + (e.message || e.name); $('#gate').hidden = true; return; }
   }
   const hit = songFromLink();
   $('#gate').hidden = !hit;
   if (!hit || playing === hit[0]) { $('#gate').hidden = true; return; }
-  $('#gate').textContent = '▶ 點一下播放 ' + hit[1];
-  $('#gate').onclick = () => playSong(hit[0], hit[1]);
+  $('#gate').textContent = t('gate') + songLabel(hit[1]);
+  $('#gate').onclick = () => playSong(hit[0], songLabel(hit[1]));
   await start();
   for (let i = 0; i < 8 && ctx.state !== 'running'; i++) await new Promise(r => setTimeout(r, 100));
-  if (ctx.state === 'running' && !$('#gate').hidden && songFromLink() === hit) playSong(hit[0], hit[1]);
+  if (ctx.state === 'running' && !$('#gate').hidden && songFromLink() === hit) playSong(hit[0], songLabel(hit[1]));
 }
 addEventListener('hashchange', openLink);
 
-for (const [name, label] of PRESETS) {
+for (const name of PRESETS) {
   const b = document.createElement('button');
-  b.textContent = label; b.dataset.name = name;
+  b.textContent = t('p_' + name); b.dataset.name = name;
   b.onclick = () => { start(); loadPreset(name).catch(e => $('#err').textContent = e.message); };
   $('#presets').append(b);
 }
-for (const [key, label, min, max, step, unit, box] of [...SLIDERS, ...POLISH.map(s => [...s, '#polish-sliders'])]) {
+for (const [key, min, max, step, unit, box] of [...SLIDERS, ...POLISH.map(s => [...s, '#polish-sliders'])]) {
   const l = document.createElement('label');
-  l.innerHTML = `<span>${label}</span><input type="range" id="${key}" min="${min}" max="${max}" step="${step}"><output></output>`;
+  l.innerHTML = `<span>${t('s_' + key)}</span><input type="range" id="${key}" min="${min}" max="${max}" step="${step}"><output></output>`;
   l.querySelector('input').oninput = e => { p[key] = +e.target.value; syncSliders(); apply(); };
   $(box || '#sliders').append(l);
 }
 $('#polish_on').onclick = () => { start(); p.polish_on = p.polish_on > .5 ? 0 : 1; syncSliders(); apply(true); };
 function syncSliders() {
   const on = p.polish_on > .5;
-  $('#polish_on').textContent = 'wuming 效果器：' + (on ? '開' : '關');
+  $('#polish_on').textContent = t('polishOn') + t(on ? 'on' : 'off');
   $('#polish_on').classList.toggle('on', on);
   $('#polish').classList.toggle('off', !on);
-  for (const [key, , , , , unit] of [...SLIDERS, ...POLISH]) {
+  for (const [key, , , , unit] of [...SLIDERS, ...POLISH]) {
     const i = document.getElementById(key);
     i.value = p[key];
-    i.nextElementSibling.textContent = key === 'echo_on' ? (p[key] > .5 ? '開' : '關') : `${+(+p[key]).toFixed(2)} ${unit}`;
+    i.nextElementSibling.textContent = key === 'echo_on' ? t(p[key] > .5 ? 'on' : 'off') : `${+(+p[key]).toFixed(2)} ${unit}`;
   }
 }
 

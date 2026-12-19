@@ -87,14 +87,14 @@ function decodeCurve(bytes) {
 }
 
 async function inflateLink(payload) {
-  if (!payload.startsWith('1.')) throw new Error('這條連結的格式比這個頁面新，或是不完整');
+  if (!payload.startsWith('1.')) throw new Error(typeof t === "function" ? t('errNewer') : 'This link is newer than this page, or incomplete');
   const raw = atob(payload.slice(2).replace(/-/g, '+').replace(/_/g, '/'));
   const stream = new Blob([Uint8Array.from(raw, c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   const chunks = []; let size = 0;
   for (const reader = stream.getReader();;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if ((size += value.length) > LINK_MAX_BYTES) { reader.cancel(); throw new Error('連結內容太大'); }
+    if ((size += value.length) > LINK_MAX_BYTES) { reader.cancel(); throw new Error(typeof t === "function" ? t('errBig') : 'The link carries too much data'); }
     chunks.push(value);
   }
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
